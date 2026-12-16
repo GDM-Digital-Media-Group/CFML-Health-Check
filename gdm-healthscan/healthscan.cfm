@@ -31,7 +31,7 @@
 <cfset ttlHours = 48>
 <cfset maxLines = 500000>
 <cfset maxFileBytes = 5242880>
-<cfset scanVersion = "0.3.0">
+<cfset scanVersion = "0.3.1">
 <!--- seconds of work per step on a server; each step reports progress to the page --->
 <cfset stepSeconds = 5>
 
@@ -146,7 +146,8 @@ function step(){
 }
 $("retry").onclick=step;
 $("restart").onclick=function(){call("restart",function(){$("fill").style.width="0";show("get",false);show("finish",false);show("restart",false);step();});};
-$("get").onclick=function(){$("done").textContent="Your browser should now save healthscan-summary.json. Open it to see exactly what it holds. When you have it, press \"Delete the scan folder\".";show("done",true);};
+var upload="https://gmediagroup.us/coldfusion-developer/results?key=#urlEncodedFormat(scanKey)#";
+$("get").onclick=function(){$("done").innerHTML="Your browser should now save healthscan-summary.json. Open it to see exactly what it holds. Then upload it at <a href=\""+upload+"\" target=\"_blank\" rel=\"noopener\">gmediagroup.us/coldfusion-developer/results</a> for your free readiness report, and press \"Delete the scan folder\".";show("done",true);};
 $("finish").onclick=function(){
 	if(!window.confirm("Delete the scan folder from this server now?"))return;
 	call("finish",function(code,d,raw){
@@ -569,7 +570,7 @@ $("finish").onclick=function(){
 	<cffile action="write" file="#outFile#" output="#json#">
 	<cfoutput>Scanned #root# (#files.recordCount# items)#chr(10)#</cfoutput>
 	<cfloop array="#warnings#" index="w"><cfoutput>Warning: #w##chr(10)#</cfoutput></cfloop>
-	<cfoutput>Summary saved to #outFile##chr(10)#Open it to see exactly what it holds before sending it.#chr(10)#</cfoutput>
+	<cfoutput>Summary saved to #outFile##chr(10)#Open it to see exactly what it holds, then upload it at https://gmediagroup.us/coldfusion-developer/results (use the link from your scan email) for a free readiness report.#chr(10)#</cfoutput>
 	<cfabort>
 </cfif>
 <cfset state["summary"] = json>
@@ -579,5 +580,5 @@ $("finish").onclick=function(){
 <cfset out["done"] = files.recordCount>
 <cfset out["total"] = files.recordCount>
 <cfset out["warnings"] = warnings>
-<cfset out["message"] = "Done: " & files.recordCount & " items scanned. Download the summary, then delete the scan folder.">
+<cfset out["message"] = "Done: " & files.recordCount & " items scanned. Download the summary, upload it for your report, then delete the scan folder.">
 <cfcontent type="application/json; charset=utf-8" reset="true"><cfoutput>#serializeJSON(out)#</cfoutput>
