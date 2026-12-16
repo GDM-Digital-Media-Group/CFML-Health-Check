@@ -99,6 +99,8 @@ Version 0.3.0 (progress page, steps, retry, download and delete buttons) was tes
 
 Offline mode was tested with the `ortussolutions/commandbox` Docker image (its built-in Lucee 5.4 runner). The `--root` option was tested on Lucee 6.2 and Adobe ColdFusion 2025 with the code outside the web root. The PowerShell build script was tested with PowerShell 7 on Linux.
 
+Expiry check tested with server clocks set to Eastern, Pacific and Tokyo time (Lucee 5.4 and 6.2, Adobe ColdFusion 2025).
+
 Not yet tested: Adobe ColdFusion 9, 10, 11 and 2016, Windows/IIS hosts, and Windows PowerShell 5.1.
 
 Notes:

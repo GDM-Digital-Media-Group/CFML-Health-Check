@@ -31,7 +31,7 @@
 <cfset ttlHours = 48>
 <cfset maxLines = 500000>
 <cfset maxFileBytes = 5242880>
-<cfset scanVersion = "0.3.1">
+<cfset scanVersion = "0.3.2">
 <!--- seconds of work per step on a server; each step reports progress to the page --->
 <cfset stepSeconds = 5>
 
@@ -42,7 +42,10 @@
 
 <!--- 1. Locks: key and expiry (web runs only) --->
 <cfif NOT offline>
-<cfset nowEpoch = dateDiff("s", createDateTime(1970,1,1,0,0,0), dateConvert("local2utc", now()))>
+<!--- seconds since 1970 in UTC, straight from the server clock. getTickCount() is milliseconds
+      since 1970 UTC on every engine, so the server's time zone never matters. (Date arithmetic with
+      dateConvert gave answers 5+ hours off on Adobe ColdFusion 2025 in non-UTC zones.) --->
+<cfset nowEpoch = int(getTickCount() / 1000)>
 <cfif NOT isValid("integer", builtEpoch)>
 	<cfheader statuscode="403">
 	<cfcontent type="text/plain" reset="true"><cfoutput>This copy has not been built yet, so it will not run. Get a ready-to-run copy at https://gmediagroup.us/coldfusion-developer or build one yourself with tools/build_scan (see README.md).</cfoutput>
