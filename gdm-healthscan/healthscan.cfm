@@ -19,12 +19,19 @@
 <cfsetting enablecfoutputonly="true" showdebugoutput="false" requesttimeout="300">
 <cfset scanKey = "__SCAN_KEY__">
 <cfset builtEpoch = "__BUILT_EPOCH__">
+<cfset scanRoot = "__SCAN_ROOT__">
 <cfset ttlHours = 48>
 <cfset maxLines = 500000>
 <cfset maxFileBytes = 5242880>
-<cfset scanVersion = "0.1.0">
+<cfset scanVersion = "0.2.0">
 
-<!--- 1. Locks: key and expiry --->
+<!--- Offline mode: run from the command line with CommandBox, never through a web server.
+      "box execute healthscan.cfm C:\path\to\code" scans that folder on the machine it runs on.
+      Only CommandBox's runner creates the $shell variable, so a web request can never switch this on. --->
+<cfset offline = structKeyExists(variables, "$shell")>
+
+<!--- 1. Locks: key and expiry (web runs only) --->
+<cfif NOT offline>
 <cfset nowEpoch = dateDiff("s", createDateTime(1970,1,1,0,0,0), dateConvert("local2utc", now()))>
 <cfif NOT isValid("integer", builtEpoch)>
 	<cfheader statuscode="403">
@@ -41,12 +48,21 @@
 	<cfcontent type="text/plain" reset="true"><cfoutput>This scan file has expired. Please delete the gdm-healthscan folder from the server.</cfoutput>
 	<cfabort>
 </cfif>
+</cfif>
 
 <cfset r = structNew()>
 <cfset blocked = arrayNew(1)>
 <cfset r["scanVersion"] = scanVersion>
 <cfset r["scannedAtUtc"] = dateFormat(dateConvert("local2utc", now()), "yyyy-mm-dd") & "T" & timeFormat(dateConvert("local2utc", now()), "HH:mm:ss") & "Z">
 
+<cfif offline>
+	<!--- the engine here is CommandBox's, not the live server's, so server facts are left out --->
+	<cfset r["mode"] = "offline">
+	<cfset r["engine"] = structNew()>
+	<cfset r["java"] = structNew()>
+	<cfset r["server"] = structNew()>
+<cfelse>
+<cfset r["mode"] = "server">
 <!--- 2. Engine and version --->
 <cfset eng = structNew()>
 <cftry>
@@ -95,12 +111,28 @@
 	<cfcatch><cfset arrayAppend(blocked, "appServer")></cfcatch>
 </cftry>
 <cfset r["server"] = sv>
+</cfif>
 
 <!--- 5. Code walk --->
 <cfset scanDir = getDirectoryFromPath(getCurrentTemplatePath())>
 <cfset self = getCurrentTemplatePath()>
-<!--- the site root is the folder above gdm-healthscan --->
-<cfset root = getDirectoryFromPath(left(scanDir, len(scanDir) - 1))>
+<!--- what to scan: offline, the folder given on the command line (or the current folder);
+      on a server, the folder set at build time, or else the folder above gdm-healthscan --->
+<cfif offline>
+	<cfif structKeyExists(variables, "$1")><cfset root = variables["$1"]>
+	<cfelseif structKeyExists(variables, "$root")><cfset root = variables["$root"]>
+	<cfelse><cfset root = variables["$shell"].pwd()></cfif>
+<cfelseif len(scanRoot) AND left(scanRoot, 2) NEQ "__">
+	<cfset root = scanRoot>
+<cfelse>
+	<cfset root = getDirectoryFromPath(left(scanDir, len(scanDir) - 1))>
+</cfif>
+<cfif NOT listFind("/,\", right(root, 1))><cfset root = root & "/"></cfif>
+<cfif NOT directoryExists(root)>
+	<cfif NOT offline><cfcontent type="text/plain" reset="true"></cfif>
+	<cfoutput>The folder to scan was not found: #root##chr(10)#</cfoutput>
+	<cfabort>
+</cfif>
 <cfset code = structNew()>
 <cfset code["files"] = structNew()>
 <cfloop list="cfm,cfc,cfml,cfinclude,js" index="ext"><cfset code.files[ext] = 0></cfloop>
@@ -236,8 +268,16 @@
 <cfset r["exposure"] = ex>
 <cfset r["blocked"] = blocked>
 
-<!--- 7. Deliver as a download, never on screen --->
+<!--- 7. Deliver: offline, a file in the current folder; on a server, a download, never on screen --->
 <cfset json = serializeJSON(r)>
+<cfif offline>
+	<cfset outFile = variables["$shell"].pwd()>
+	<cfif NOT listFind("/,\", right(outFile, 1))><cfset outFile = outFile & "/"></cfif>
+	<cfset outFile = outFile & "healthscan-summary.json">
+	<cffile action="write" file="#outFile#" output="#json#">
+	<cfoutput>Scanned #root##chr(10)#Summary saved to #outFile##chr(10)#Open it to see exactly what it holds before sending it.#chr(10)#</cfoutput>
+	<cfabort>
+</cfif>
 <cfheader name="Content-Disposition" value="attachment; filename=healthscan-summary.json">
 <cfheader name="Cache-Control" value="no-store">
 <cfcontent type="application/json; charset=utf-8" reset="true"><cfoutput>#json#</cfoutput>

@@ -3,6 +3,7 @@
 # usage: tests/run_docker.sh CONTAINER PORT WEBROOT SITE_DIR [BUILT_EPOCH]
 #   Lucee images (lucee/lucee):            WEBROOT=/var/www, container port 8888
 #   Adobe images (adobecoldfusion/...):    WEBROOT=/app,     container port 8500
+# Set SCAN_ROOT=/some/path to put the site there (outside the web root) and build with --root.
 # Each run uses a new folder name, because Lucee and Adobe CF cache compiled
 # templates by path.
 set -e
@@ -11,9 +12,9 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 d=gdm-healthscan-$RANDOM
 tmp=$(mktemp -d)
 
-key=$(python3 "$here/tools/build_scan.py" "$tmp/b" $built | sed -n "s/.*Key: //p"); mv "$tmp/b/gdm-healthscan" "$tmp/$d"
+key=$(python3 "$here/tools/build_scan.py" ${SCAN_ROOT:+--root "$SCAN_ROOT"} "$tmp/b" $built | sed -n "s/.*Key: //p"); mv "$tmp/b/gdm-healthscan" "$tmp/$d"
 
-docker cp "$site/." "$c:$web/"
+if [ -n "$SCAN_ROOT" ]; then docker exec "$c" mkdir -p "$SCAN_ROOT"; docker cp "$site/." "$c:$SCAN_ROOT/"; else docker cp "$site/." "$c:$web/"; fi
 docker cp "$tmp/$d" "$c:$web/$d"
 docker exec "$c" sh -c "chmod -R a+rwX $web"
 echo "no key:    $(curl -s -o /dev/null -w '%{http_code}' "localhost:$port/$d/healthscan.cfm")"
