@@ -3,7 +3,7 @@
 usage (from the repository folder):
   python3 tools/build_scan.py [--root CODE_FOLDER] [out_dir] [built_epoch]
 
-Writes out/gdm-healthscan/ (both files) and prints the key to use in the link.
+Writes out/gdm-healthscan/ (all three files) and prints the key to use in the link.
 The copy runs only with ?key=<that key> and only for 48 hours.
 --root sets the folder to scan on the server, for code that is not in the folder
 above gdm-healthscan, for example D:/sites/myapp.
@@ -34,7 +34,8 @@ text = (text.replace("__SCAN_KEY__", key)
             .replace('"__SCAN_ROOT__"', '"' + a.root + '"'))
 with open(os.path.join(out, "healthscan.cfm"), "w", encoding="utf-8") as f:
     f.write(text)
-shutil.copy(os.path.join(here, "gdm-healthscan", "Application.cfc"), out)
+for name in ("Application.cfc", "index.cfm"):
+    shutil.copy(os.path.join(here, "gdm-healthscan", name), out)
 print(f"Built {out}. Key: {key}")
 if a.root:
     print(f"Scans: {a.root}")

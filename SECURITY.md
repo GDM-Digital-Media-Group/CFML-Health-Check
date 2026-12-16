@@ -13,4 +13,4 @@ Every copy of `healthscan.cfm` that GDM sends is built from a tagged release in 
 
 To check a copy before uploading it, compare it with `gdm-healthscan/healthscan.cfm` from the release named in the email. Any difference other than those two lines means the file is not ours. Do not run it, and tell us.
 
-`gdm-healthscan/Application.cfc` is sent unchanged and should match the release exactly.
+`gdm-healthscan/Application.cfc` and `gdm-healthscan/index.cfm` are sent unchanged and should match the release exactly.

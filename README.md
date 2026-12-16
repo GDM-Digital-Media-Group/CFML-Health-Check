@@ -61,12 +61,12 @@ The `healthscan.cfm` in this repository will not run through a web server as it 
    - Windows: `powershell -ExecutionPolicy Bypass -File tools\build_scan.ps1`
 
    If the code is not in the web root, add the folder to scan: `--root D:/sites/myapp` (Python) or `-Root D:\sites\myapp` (PowerShell). The scan folder can then sit anywhere the web server will run it.
-2. Upload the `out/gdm-healthscan` folder (both files) into a web root.
+2. Upload the `out/gdm-healthscan` folder (all three files) into a web root.
 3. Open `https://yoursite/gdm-healthscan/healthscan.cfm?key=KEY` once, within 48 hours, and save the `healthscan-summary.json` it downloads.
 4. Delete the folder if it is still there.
 5. Read the summary. If you want it explained, upload it at [gmediagroup.us/coldfusion-developer](https://gmediagroup.us/coldfusion-developer) for a free readiness report.
 
-The folder carries its own `Application.cfc`, so the site's `Application.cfc` or `Application.cfm` (logins, redirects, FW/1, ColdBox, Model-Glue start-up) does not run for the scan. Web server rewrite rules are different: if IIS URL Rewrite, `.htaccess` or nginx sends every request to `index.cfm`, the scan page cannot be reached. Use way 1 instead.
+The folder carries its own `Application.cfc` and a blank `index.cfm` (so opening the folder shows nothing), so the site's `Application.cfc` or `Application.cfm` (logins, redirects, FW/1, ColdBox, Model-Glue start-up) does not run for the scan. Web server rewrite rules are different: if IIS URL Rewrite, `.htaccess` or nginx sends every request to `index.cfm`, the scan page cannot be reached. Use way 1 instead.
 
 ## Tested
 

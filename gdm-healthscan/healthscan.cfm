@@ -286,6 +286,7 @@
 <cftry>
 	<cffile action="delete" file="#self#">
 	<cffile action="delete" file="#scanDir#Application.cfc">
+	<cfif fileExists(scanDir & "index.cfm")><cffile action="delete" file="#scanDir#index.cfm"></cfif>
 	<cfdirectory action="delete" directory="#scanDir#">
 	<cfcatch></cfcatch>
 </cftry>

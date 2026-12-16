@@ -2,7 +2,7 @@
 # usage (from the repository folder):
 #   powershell -ExecutionPolicy Bypass -File tools\build_scan.ps1 [-Root D:\sites\myapp]
 # -Root sets the folder to scan on the server, for code that is not in the folder above gdm-healthscan.
-# Writes out\gdm-healthscan\ (both files) and prints the key to use in the link.
+# Writes out\gdm-healthscan\ (all three files) and prints the key to use in the link.
 param([string]$Root = "")
 $ErrorActionPreference = "Stop"
 if ($Root.Contains('"') -or $Root.Contains('#')) { throw 'Root cannot contain " or #' }
@@ -17,5 +17,6 @@ $src = Get-Content -Raw -Path (Join-Path $repo "gdm-healthscan\healthscan.cfm")
 $src = $src.Replace("__SCAN_KEY__", $key).Replace("__BUILT_EPOCH__", "$built").Replace('"__SCAN_ROOT__"', '"' + $Root + '"')
 [System.IO.File]::WriteAllText((Join-Path $out "healthscan.cfm"), $src, (New-Object System.Text.UTF8Encoding($false)))
 Copy-Item (Join-Path $repo "gdm-healthscan\Application.cfc") $out -Force
+Copy-Item (Join-Path $repo "gdm-healthscan\index.cfm") $out -Force
 Write-Output "Built out\gdm-healthscan. Key: $key"
 Write-Output "Open: https://YOURSITE/gdm-healthscan/healthscan.cfm?key=$key"

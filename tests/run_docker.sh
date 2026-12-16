@@ -17,6 +17,7 @@ key=$(python3 "$here/tools/build_scan.py" ${SCAN_ROOT:+--root "$SCAN_ROOT"} "$tm
 if [ -n "$SCAN_ROOT" ]; then docker exec "$c" mkdir -p "$SCAN_ROOT"; docker cp "$site/." "$c:$SCAN_ROOT/"; else docker cp "$site/." "$c:$web/"; fi
 docker cp "$tmp/$d" "$c:$web/$d"
 docker exec "$c" sh -c "chmod -R a+rwX $web"
+echo "folder:    $(curl -s -o /dev/null -w "%{http_code}" "localhost:$port/$d/")"
 echo "no key:    $(curl -s -o /dev/null -w '%{http_code}' "localhost:$port/$d/healthscan.cfm")"
 echo "wrong key: $(curl -s -o /dev/null -w '%{http_code}' "localhost:$port/$d/healthscan.cfm?key=nope")"
 curl -s -o "$tmp/summary.json" -w "right key: %{http_code}\n" "localhost:$port/$d/healthscan.cfm?key=$key"
