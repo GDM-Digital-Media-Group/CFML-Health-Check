@@ -10,9 +10,9 @@ c=$1; port=$2; web=$3; site=$4; built=${5:-}
 here=$(cd "$(dirname "$0")/.." && pwd)
 d=gdm-healthscan-$RANDOM
 tmp=$(mktemp -d)
-mkdir -p "$tmp/$d"
-key=$(python3 "$here/tools/build_scan.py" "$here/gdm-healthscan/healthscan.cfm" "$tmp/$d/healthscan.cfm" $built)
-cp "$here/gdm-healthscan/Application.cfc" "$tmp/$d/"
+
+key=$(python3 "$here/tools/build_scan.py" "$tmp/b" $built | sed -n "s/.*Key: //p"); mv "$tmp/b/gdm-healthscan" "$tmp/$d"
+
 docker cp "$site/." "$c:$web/"
 docker cp "$tmp/$d" "$c:$web/$d"
 docker exec "$c" sh -c "chmod -R a+rwX $web"
