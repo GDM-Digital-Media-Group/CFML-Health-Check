@@ -28,12 +28,29 @@ One small folder that a host or developer drops on a ColdFusion or Lucee server,
 - Tries to delete its folder after a successful run
 - Ships with its own tiny `Application.cfc`, so the site's login and startup code does not run for the scan
 
-## How to use
+## Getting a copy that runs
 
-1. GDM builds a copy with its own key: `python tools/build_scan.py gdm-healthscan/healthscan.cfm out/healthscan.cfm`
-2. Upload the `gdm-healthscan` folder (both files) into the site's web root.
-3. Open `https://yoursite/gdm-healthscan/healthscan.cfm?key=KEY` once and save the download.
-4. Delete the folder if it is still there.
+The `healthscan.cfm` in this repository will not run as it is. It needs a key and a build time stamped into it first, so a copy found lying on a server can never be opened by a stranger or reused later. There are two ways to get a runnable copy.
+
+### Easiest: get one from GDM
+
+Request a free check at [gmediagroup.us/coldfusion-developer](https://gmediagroup.us/coldfusion-developer). We email you a ready-to-run copy, its link, and a short note you can forward to your host. Send back the summary it downloads and we reply with your readiness report and a fixed price for the full Health Check.
+
+### Or build one yourself
+
+You can build and run your own copy for free under the license. You need this repository and either Python 3 or Windows PowerShell.
+
+1. Build a copy:
+   - Mac or Linux: `python3 tools/build_scan.py`
+   - Windows: `powershell -ExecutionPolicy Bypass -File tools\build_scan.ps1`
+
+   This makes `out/gdm-healthscan/` and prints the key.
+2. Upload the `out/gdm-healthscan` folder (both files) into the site's web root.
+3. Open `https://yoursite/gdm-healthscan/healthscan.cfm?key=KEY` once, within 48 hours, and save the `healthscan-summary.json` it downloads.
+4. Delete the folder from the server if it is still there.
+5. Read the summary. If you want it explained, upload it at [gmediagroup.us/coldfusion-developer](https://gmediagroup.us/coldfusion-developer) for a free readiness report.
+
+Opening the unbuilt file from this repository only shows "This copy has not been built yet".
 
 ## Tested
 
@@ -56,7 +73,7 @@ Notes:
 - Lucee and Adobe ColdFusion cache compiled templates by path. A copy uploaded to a path that was used before can run the old key, so each build should use a new folder name if a scan is repeated on the same server.
 - The ColdFusion 2018 Docker image did not see a newly copied `Application.cfc` until the container restarted. Watch for this on real 2018 servers.
 
-To test yourself: start a container, then `tests/run_docker.sh CONTAINER PORT WEBROOT tests/sample-site`.
+To test in Docker: start a ColdFusion or Lucee container, then `tests/run_docker.sh CONTAINER PORT WEBROOT tests/sample-site`.
 
 ## License
 

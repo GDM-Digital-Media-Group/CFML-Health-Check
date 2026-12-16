@@ -26,7 +26,12 @@
 
 <!--- 1. Locks: key and expiry --->
 <cfset nowEpoch = dateDiff("s", createDateTime(1970,1,1,0,0,0), dateConvert("local2utc", now()))>
-<cfif NOT structKeyExists(url, "key") OR NOT isValid("integer", builtEpoch) OR compare(url.key, scanKey) NEQ 0>
+<cfif NOT isValid("integer", builtEpoch)>
+	<cfheader statuscode="403">
+	<cfcontent type="text/plain" reset="true"><cfoutput>This copy has not been built yet, so it will not run. Get a ready-to-run copy at https://gmediagroup.us/coldfusion-developer or build one yourself with tools/build_scan (see README.md).</cfoutput>
+	<cfabort>
+</cfif>
+<cfif NOT structKeyExists(url, "key") OR compare(url.key, scanKey) NEQ 0>
 	<cfheader statuscode="403">
 	<cfcontent type="text/plain" reset="true"><cfoutput>Not authorized.</cfoutput>
 	<cfabort>
