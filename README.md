@@ -46,11 +46,11 @@ box execute gdm-healthscan/healthscan.cfm C:\path\to\your\code
 
 It writes `healthscan-summary.json` in the folder you ran it from. Leave the path off to scan the current folder.
 
-An offline run only sees the code, so it cannot know which ColdFusion version, update level or Java version the live server runs. Copy those from the ColdFusion Administrator (Server Settings, Settings Summary) or the Lucee Administrator (Overview), and include them when you send the summary.
+An offline run only sees the code, so it cannot know which ColdFusion version, update level or Java version the live server runs. Copy those from the ColdFusion Administrator (Server Settings, Settings Summary) or the Lucee Administrator (Overview), and add them when you upload the summary.
 
 ### 2. A ready-to-run copy from GDM
 
-Request a free check at [gmediagroup.us/coldfusion-developer](https://gmediagroup.us/coldfusion-developer). We email you a ready-to-run copy, its link, and a short note you can forward to your hosting company if you do not have access to your webserver. Send back the summary it downloads and we reply with your readiness report and a fixed price for the full Health Check.
+Request a free check at [gmediagroup.us/coldfusion-developer](https://gmediagroup.us/coldfusion-developer) with an email address at your site's domain. After you enter the code we email you, the site sends a ready-to-run copy, its link, and a short note you can forward to your hosting company if you do not have access to your webserver. Upload the summary it downloads at the link in that email, and you get your readiness report on the spot, followed by a fixed price for the full Health Check.
 
 ### 3. Build your own server copy
 
@@ -65,7 +65,7 @@ The `healthscan.cfm` in this repository will not run through a web server as it 
 3. Open `https://yoursite/gdm-healthscan/healthscan.cfm?key=KEY` within 48 hours. The page shows a progress bar and a count of items scanned, plus any errors and warnings.
 4. When it says Done, press **Download summary** and check that `healthscan-summary.json` saved. You can download it again if it did not.
 5. Press **Delete the scan folder**. If the server will not let it delete itself, the page says so and shows the folder to delete by hand.
-6. Read the summary. If you want it explained, upload it at [gmediagroup.us/coldfusion-developer](https://gmediagroup.us/coldfusion-developer) for a free readiness report.
+6. Read the summary. If you want it explained, upload it at [gmediagroup.us/coldfusion-developer/results](https://gmediagroup.us/coldfusion-developer/results) for a free readiness report. The link in your scan email already carries your key.
 
 The folder carries its own `Application.cfc` and a blank `index.cfm` (so opening the folder shows nothing), so the site's `Application.cfc` or `Application.cfm` (logins, redirects, FW/1, ColdBox, Model-Glue start-up) does not run for the scan. Web server rewrite rules are different: if IIS URL Rewrite, `.htaccess` or nginx sends every request to `index.cfm`, the scan page cannot be reached. Use way 1 instead.
 
