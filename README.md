@@ -46,6 +46,12 @@ box execute gdm-healthscan/healthscan.cfm C:\path\to\your\code
 
 It writes `healthscan-summary.json` in the folder you ran it from. Leave the path off to scan the current folder.
 
+Several sites on one server? List each folder. They go into one summary, with results for each site (called Site 1, Site 2 and so on) and totals:
+
+```
+box execute gdm-healthscan/healthscan.cfm C:\sites\shop C:\sites\intranet C:\sites\api
+```
+
 An offline run only sees the code, so it cannot know which ColdFusion version, update level or Java version the live server runs. Copy those from the ColdFusion Administrator (Server Settings, Settings Summary) or the Lucee Administrator (Overview), and add them when you upload the summary.
 
 ### 2. A ready-to-run copy from GDM
@@ -62,7 +68,7 @@ The `healthscan.cfm` in this repository will not run through a web server as it 
 
    If the code is not in the web root, add the folder to scan: `--root D:/sites/myapp` (Python) or `-Root D:\sites\myapp` (PowerShell). The scan folder can then sit anywhere the web server will run it.
 2. Upload the `out/gdm-healthscan` folder (all three files) into the web root or in a folder near it so the scanner can read the web root files. You can also make a throwaway IIS site or VHost to run it from.
-3. Open `https://yoursite/gdm-healthscan/healthscan.cfm?key=KEY` within 48 hours. The page shows a progress bar and a count of items scanned, plus any errors and warnings.
+3. Open `https://yoursite/gdm-healthscan/healthscan.cfm?key=KEY` within 48 hours. If other site folders sit next to the one being scanned (folders with an `Application.cfc` or `Application.cfm` at the top), the page lists them first: tick the sites to include, type any other folders on the server, and give each a name for the report if you like. Folder names stay on the page; the summary only has Site 1, Site 2 and so on, or the names you type. The page then shows a progress bar and a count of items scanned for each site, plus any errors and warnings.
 4. When it says Done, press **Download summary** and check that `healthscan-summary.json` saved. You can download it again if it did not.
 5. Press **Delete the scan folder**. If the server will not let it delete itself, the page says so and shows the folder to delete by hand.
 6. Read the summary. If you want it explained, upload it at [gmediagroup.us/coldfusion-developer/results](https://gmediagroup.us/coldfusion-developer/results) for a free readiness report. The link in your scan email already carries your key.
@@ -98,6 +104,8 @@ Run in Docker on 16 Dec 2026 against a sample site with planted issues and a rea
 Version 0.3.0 (progress page, steps, retry, download and delete buttons) was tested in a browser on Lucee 6.2 and Adobe ColdFusion 2025, and with `tests/run_docker.sh` on Lucee 5.4 and 6.2 and Adobe ColdFusion 2021 and 2025 (all four gave the same counts), including a 3,000-item site in many steps, files removed mid-scan, a forced error, and two pages at once. The other engines in the table were tested with 0.2.0. Offline mode with 0.3.0 was tested in the CommandBox image.
 
 Offline mode was tested with the `ortussolutions/commandbox` Docker image (its built-in Lucee 5.4 runner). The `--root` option was tested on Lucee 6.2 and Adobe ColdFusion 2025 with the code outside the web root. The PowerShell build script was tested with PowerShell 7 on Linux.
+
+Version 0.4.0 (several sites per scan, 5,000,000-line limit) was tested with three sites on Lucee 5.4 and 6.2 and Adobe ColdFusion 2018 and 2025 (same counts on all four), in a browser on Lucee 6.2 and Adobe ColdFusion 2025, and offline with two folders in the CommandBox image. A 548,000-line app was read in full.
 
 Expiry check tested with server clocks set to Eastern, Pacific and Tokyo time (Lucee 5.4 and 6.2, Adobe ColdFusion 2025).
 

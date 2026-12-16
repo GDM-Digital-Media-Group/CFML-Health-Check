@@ -29,11 +29,78 @@
 <cfset builtEpoch = "__BUILT_EPOCH__">
 <cfset scanRoot = "__SCAN_ROOT__">
 <cfset ttlHours = 48>
-<cfset maxLines = 500000>
+<cfset maxLines = 5000000>
 <cfset maxFileBytes = 5242880>
-<cfset scanVersion = "0.3.2">
+<cfset scanVersion = "0.4.0">
 <!--- seconds of work per step on a server; each step reports progress to the page --->
 <cfset stepSeconds = 5>
+
+<!--- Several sites in one summary: shared server facts once, then one entry per site,
+      plus totals across the sites so a single-site reader still sees the whole picture --->
+<cffunction name="combineSites" returntype="struct" output="false">
+	<cfargument name="results" type="array" required="true">
+	<cfargument name="labels" type="array" required="true">
+	<cfset var c = structNew()>
+	<cfset var i = 0>
+	<cfset var k = "">
+	<cfset var e = "">
+	<cfset var one = "">
+	<cfset var site = "">
+	<cfset var first = arguments.results[1]>
+	<cfloop list="scanVersion,scannedAtUtc,mode,engine,java,server" index="k">
+		<cfif structKeyExists(first, k)><cfset c[k] = first[k]></cfif>
+	</cfloop>
+	<cfset c["code"] = structNew()>
+	<cfset c["code"]["files"] = structNew()>
+	<cfset c["risk"] = structNew()>
+	<cfset c["luceeBlockers"] = structNew()>
+	<cfset c["frameworks"] = structNew()>
+	<cfset c["exposure"] = structNew()>
+	<cfset c["blocked"] = arrayNew(1)>
+	<cfset c["sites"] = arrayNew(1)>
+	<cfloop from="1" to="#arrayLen(arguments.results)#" index="i">
+		<cfset one = arguments.results[i]>
+		<cfset site = structNew()>
+		<cfset site["label"] = arguments.labels[i]>
+		<cfloop list="code,risk,luceeBlockers,frameworks,exposure" index="k">
+			<cfif structKeyExists(one, k)><cfset site[k] = one[k]></cfif>
+		</cfloop>
+		<cfset arrayAppend(c["sites"], site)>
+		<!--- totals --->
+		<cfloop collection="#one.code#" item="k">
+			<cfif k EQ "files">
+				<cfloop collection="#one.code.files#" item="e">
+					<cfif NOT structKeyExists(c.code.files, e)><cfset c.code.files[e] = 0></cfif>
+					<cfset c.code.files[e] = c.code.files[e] + one.code.files[e]>
+				</cfloop>
+			<cfelseif isBoolean(one.code[k]) AND NOT isNumeric(one.code[k])>
+				<cfif NOT structKeyExists(c.code, k)><cfset c.code[k] = false></cfif>
+				<cfset c.code[k] = c.code[k] OR one.code[k]>
+			<cfelseif isNumeric(one.code[k])>
+				<cfif NOT structKeyExists(c.code, k)><cfset c.code[k] = 0></cfif>
+				<cfset c.code[k] = c.code[k] + one.code[k]>
+			</cfif>
+		</cfloop>
+		<cfloop list="risk,luceeBlockers" index="e">
+			<cfloop collection="#one[e]#" item="k">
+				<cfif NOT structKeyExists(c[e], k)><cfset c[e][k] = 0></cfif>
+				<cfset c[e][k] = c[e][k] + one[e][k]>
+			</cfloop>
+		</cfloop>
+		<cfloop list="frameworks,exposure" index="e">
+			<cfloop collection="#one[e]#" item="k">
+				<cfif NOT structKeyExists(c[e], k)><cfset c[e][k] = false></cfif>
+				<cfset c[e][k] = c[e][k] OR one[e][k]>
+			</cfloop>
+		</cfloop>
+		<cfif structKeyExists(one, "blocked")>
+			<cfloop array="#one.blocked#" index="k">
+				<cfif NOT arrayFind(c.blocked, k)><cfset arrayAppend(c.blocked, k)></cfif>
+			</cfloop>
+		</cfif>
+	</cfloop>
+	<cfreturn c>
+</cffunction>
 
 <!--- Offline mode: run from the command line with CommandBox, never through a web server.
       "box execute healthscan.cfm C:\path\to\code" scans that folder on the machine it runs on.
@@ -67,25 +134,76 @@
       on a server, the folder set at build time, or else the folder above gdm-healthscan --->
 <cfset scanDir = getDirectoryFromPath(getCurrentTemplatePath())>
 <cfset self = getCurrentTemplatePath()>
+<!--- Several sites can be scanned in one go. Offline: list several folders on the command line.
+      On a server: the page offers other site folders next to this one, and any folder can be typed in. --->
+<cfset siteRoots = arrayNew(1)>
+<cfset siteLabels = arrayNew(1)>
 <cfif offline>
-	<cfif structKeyExists(variables, "$1")><cfset root = variables["$1"]>
-	<cfelseif structKeyExists(variables, "$root")><cfset root = variables["$root"]>
-	<cfelse><cfset root = variables["$shell"].pwd()></cfif>
+	<cfloop from="1" to="50" index="n">
+		<cfif structKeyExists(variables, "$" & n)><cfset arrayAppend(siteRoots, variables["$" & n])><cfelse><cfbreak></cfif>
+	</cfloop>
+	<cfif NOT arrayLen(siteRoots)>
+		<cfif structKeyExists(variables, "$root")><cfset arrayAppend(siteRoots, variables["$root"])>
+		<cfelse><cfset arrayAppend(siteRoots, variables["$shell"].pwd())></cfif>
+	</cfif>
+	<cfloop from="1" to="#arrayLen(siteRoots)#" index="n"><cfset arrayAppend(siteLabels, "Site " & n)></cfloop>
+	<cfset defaultRoot = siteRoots[1]>
 <cfelseif len(scanRoot) AND left(scanRoot, 2) NEQ "__">
-	<cfset root = scanRoot>
+	<cfset defaultRoot = scanRoot>
 <cfelse>
-	<cfset root = getDirectoryFromPath(left(scanDir, len(scanDir) - 1))>
+	<cfset defaultRoot = getDirectoryFromPath(left(scanDir, len(scanDir) - 1))>
 </cfif>
-<cfif NOT listFind("/,\", right(root, 1))><cfset root = root & "/"></cfif>
+<cfif NOT listFind("/,\", right(defaultRoot, 1))><cfset defaultRoot = defaultRoot & "/"></cfif>
+<cfset root = defaultRoot>
 
 <cfset action = "page">
 <cfif offline><cfset action = "step">
-<cfelseif structKeyExists(url, "do") AND listFindNoCase("step,get,finish,restart", url.do)><cfset action = lCase(url.do)></cfif>
+<cfelseif structKeyExists(url, "do") AND listFindNoCase("step,get,finish,restart,begin", url.do)><cfset action = lCase(url.do)></cfif>
+
+<cfif NOT offline>
+	<!--- the sites chosen on the page, kept in memory for this key --->
+	<cfset sitesKey = "sites_" & hash(scanKey)>
+	<cfset chosen = arrayNew(1)>
+	<cflock scope="application" type="readonly" timeout="10">
+		<cfif structKeyExists(application, sitesKey)><cfset chosen = application[sitesKey]></cfif>
+	</cflock>
+	<cfif NOT arrayLen(chosen)>
+		<cfset one = structNew()><cfset one["root"] = defaultRoot><cfset one["label"] = "Site 1">
+		<cfset arrayAppend(chosen, one)>
+	</cfif>
+	<cfloop array="#chosen#" index="one">
+		<cfset arrayAppend(siteRoots, one.root)><cfset arrayAppend(siteLabels, one.label)>
+	</cfloop>
+	<cfset siteNo = 1>
+	<cfif structKeyExists(url, "site") AND isValid("integer", url.site) AND url.site GTE 1 AND url.site LTE arrayLen(siteRoots)>
+		<cfset siteNo = url.site>
+	</cfif>
+	<cfset root = siteRoots[siteNo]>
+</cfif>
 <cfset stateKey = "scan_" & hash(scanKey & "|" & root)>
 
 <!--- 3. The progress page (no results on it; it calls the steps below) --->
 <cfif action EQ "page">
-<cfset rootExists = directoryExists(root)>
+<cfset rootExists = directoryExists(defaultRoot)>
+<!--- other site folders next to this one: folders beside the default folder that have an
+      Application.cfc or Application.cfm at the top. Shown on this page only, never in the summary. --->
+<cfset nearby = arrayNew(1)>
+<cftry>
+	<cfset parentDir = getDirectoryFromPath(left(defaultRoot, len(defaultRoot) - 1))>
+	<cfif len(parentDir) AND parentDir NEQ defaultRoot>
+		<cfdirectory action="list" directory="#parentDir#" type="dir" name="sib" sort="name">
+		<cfloop query="sib">
+			<cfset cand = parentDir & sib.name & "/">
+			<cfif arrayLen(nearby) LT 40 AND cand NEQ defaultRoot AND NOT reFindNoCase("^(gdm-healthscan|cfide|lucee|web-inf|\.)", sib.name)
+				AND (fileExists(cand & "Application.cfc") OR fileExists(cand & "Application.cfm"))>
+				<cfset arrayAppend(nearby, cand)>
+			</cfif>
+		</cfloop>
+	</cfif>
+	<cfcatch></cfcatch>
+</cftry>
+<cfset nearbyJs = "">
+<cfloop array="#nearby#" index="cand"><cfset nearbyJs = listAppend(nearbyJs, """" & jsStringFormat(cand) & """")></cfloop>
 <!--- plain replace instead of htmlEditFormat, which newer engines dropped --->
 <cfset rootHtml = replace(replace(replace(replace(root, "&", "&amp;", "all"), "<", "&lt;", "all"), ">", "&gt;", "all"), """", "&quot;", "all")>
 <cfcontent type="text/html; charset=utf-8" reset="true"><cfoutput><!DOCTYPE html>
@@ -100,9 +218,17 @@ h1{font-size:22px;margin:0 0 4px}.sub{color:##555;margin:0 0 24px}
 button.alt{background:##fff;color:##111}.hide{display:none!important}code{background:##f2f2f2;padding:1px 4px}
 </style></head><body>
 <h1>ColdFusion Health Check scan</h1>
-<p class="sub">Scanning <code>#rootHtml#</code>. Code, file names and folder names never go into the summary.</p>
-<div class="bar"><div class="fill" id="fill"></div></div>
+<p class="sub">Code, file names and folder names never go into the summary.</p>
+<div id="pick" class="hide">
+<p><b>Which sites should this scan cover?</b> Tick the ones you want, or add other folders on this server, one per line. Each site gets its own results.</p>
+<div id="picklist"></div>
+<p><textarea id="extra" rows="3" style="width:100%;font:inherit" placeholder="Other site folders, one per line, e.g. D:\sites\shop  (add | and a name to name it: D:\sites\shop | Shop)"></textarea></p>
+<p class="sub" style="margin:0">Folder names stay on this page. In your report the sites are called Site 1, Site 2 and so on, unless you give them a name here.</p>
+<button id="begin" style="margin-bottom:20px">Start scan</button>
+</div>
+<div class="bar" id="bar"><div class="fill" id="fill"></div></div>
 <div id="status">Starting...</div>
+<div id="sitestatus" class="sub"></div>
 <div id="warn" class="box hide"></div>
 <div id="err" class="box err hide"></div>
 <div id="actions">
@@ -117,15 +243,17 @@ button.alt{background:##fff;color:##111}.hide{display:none!important}code{backgr
 var base="?key=#urlEncodedFormat(scanKey)#";
 function $(i){return document.getElementById(i);}
 function show(i,on){$(i).className=$(i).className.replace(/ ?hide/g,"")+(on?"":" hide");}
-function call(what,cb){
+var site=1,sites=1,labels=["Site 1"];
+function call(what,cb,body){
 	var x=new XMLHttpRequest();
-	x.open("GET",base+"&do="+what+"&t="+new Date().getTime(),true);
+	x.open(body?"POST":"GET",base+"&do="+what+"&site="+site+"&t="+new Date().getTime(),true);
+	if(body)x.setRequestHeader("Content-Type","application/x-www-form-urlencoded");
 	x.onreadystatechange=function(){
 		if(x.readyState!==4)return;
 		var d=null;try{d=JSON.parse(x.responseText);}catch(e){}
 		cb(x.status,d,x.responseText);
 	};
-	x.send();
+	x.send(body||null);
 }
 function warnings(list){
 	if(list&&list.length){$("warn").textContent="Warnings:\n- "+list.join("\n- ");show("warn",true);}
@@ -138,17 +266,42 @@ function step(){
 			$("err").textContent="The server answered with HTTP "+code+" instead of progress. Press Retry to carry on where it stopped.\n\n"+(raw||"(no response)").replace(/<[^>]*>/g," ").replace(/\s+\n/g,"\n").substring(0,4000);
 			show("err",true);show("retry",true);show("restart",true);$("status").textContent="Stopped.";return;
 		}
-		var pct=d.total?Math.floor(100*d.done/d.total):100;
-		$("fill").style.width=pct+"%";
+		var part=d.total?d.done/d.total:1;
+		$("fill").style.width=Math.floor(100*((site-1)+part)/sites)+"%";
 		$("status").textContent=d.message;
+		$("sitestatus").textContent=sites>1?(labels[site-1]+" ("+site+" of "+sites+")"):"";
 		warnings(d.warnings);
 		if(d.status==="running"){setTimeout(step,100);}
-		else if(d.status==="error"){$("err").textContent=d.error;show("err",true);show("retry",true);show("restart",true);}
-		else if(d.status==="done"){show("get",true);show("finish",true);show("restart",true);}
+		else if(d.status==="error"){$("err").textContent=(sites>1?labels[site-1]+": ":"")+d.error;show("err",true);show("retry",true);show("restart",true);}
+		else if(d.status==="done"){
+			if(site<sites){site++;setTimeout(step,100);return;}
+			if(sites>1){$("sitestatus").textContent="";}
+			if(sites>1)$("status").textContent="Done: all "+sites+" sites scanned. Download the summary, upload it for your report, then delete the scan folder.";
+			show("get",true);show("finish",true);show("restart",true);}
 	});
 }
 $("retry").onclick=step;
-$("restart").onclick=function(){call("restart",function(){$("fill").style.width="0";show("get",false);show("finish",false);show("restart",false);step();});};
+$("restart").onclick=function(){call("restart",function(){$("fill").style.width="0";site=1;show("get",false);show("finish",false);show("restart",false);show("warn",false);show("err",false);$("status").textContent="";$("sitestatus").textContent="";showPick();});};
+var nearby=[#nearbyJs#],home="#jsStringFormat(defaultRoot)#";
+function esc(t){return t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");}
+function showPick(){
+	var h="",all=[home].concat(nearby);
+	for(var i=0;i<all.length;i++){h+="<div style=\"margin:4px 0\"><label><input type=\"checkbox\" class=\"pk\" value=\""+esc(all[i])+"\""+(i===0?" checked":"")+"> <code>"+esc(all[i])+"</code></label> <input class=\"nm\" maxlength=\"60\" placeholder=\"name in report (optional)\" style=\"font:inherit;font-size:14px;margin-left:8px\"></div>";}
+	$("picklist").innerHTML=h;show("pick",true);show("bar",false);$("status").textContent="Choose the sites to scan.";
+}
+$("begin").onclick=function(){
+	var roots=[],boxes=document.getElementsByClassName("pk"),names=document.getElementsByClassName("nm");
+	function clean(t){return t.replace(/[\t\r\n]/g," ").replace(/^\s+|\s+$/g,"");}
+	for(var i=0;i<boxes.length;i++){if(boxes[i].checked)roots.push(boxes[i].value+"\t"+clean(names[i].value));}
+	var more=$("extra").value.split(/\r?\n/);
+	for(var j=0;j<more.length;j++){var t=more[j].split("|");var f=clean(t[0]);if(f)roots.push(f+"\t"+clean(t.slice(1).join("|")));}
+	if(!roots.length){$("err").textContent="Tick at least one site, or type a folder.";show("err",true);return;}
+	show("err",false);
+	call("begin",function(code,d,raw){
+		if(!d||d.status!=="ok"){$("err").textContent=(d&&d.error)?d.error:("HTTP "+code+": "+(raw||"").substring(0,2000));show("err",true);return;}
+		sites=d.labels.length;labels=d.labels;site=1;show("pick",false);show("bar",true);step();
+	},"roots="+encodeURIComponent(roots.join("\n")));
+};
 var upload="https://gmediagroup.us/coldfusion-developer/results?key=#urlEncodedFormat(scanKey)#";
 $("get").onclick=function(){$("done").innerHTML="Your browser should now save healthscan-summary.json. Open it to see exactly what it holds. Then upload it at <a href=\""+upload+"\" target=\"_blank\" rel=\"noopener\">gmediagroup.us/coldfusion-developer/results</a> for your free readiness report, and press \"Delete the scan folder\".";show("done",true);};
 $("finish").onclick=function(){
@@ -158,19 +311,75 @@ $("finish").onclick=function(){
 		else{$("err").textContent=(d&&d.error)?d.error:("HTTP "+code+": "+(raw||"").substring(0,2000));show("err",true);}
 	});
 };
-<cfif rootExists>step();<cfelse>$("status").textContent="Stopped.";$("err").textContent="The folder to scan was not found: #jsStringFormat(root)#\nRebuild the scan with --root set to the code folder.";show("err",true);</cfif>
+if(nearby.length){showPick();}
+<cfif rootExists>else{step();}<cfelse>else{$("status").textContent="Stopped.";$("err").textContent="The folder to scan was not found: #jsStringFormat(defaultRoot)#\nType the code folder below, or rebuild the scan with --root set to it.";show("err",true);showPick();}</cfif>
 })();
 </script>
 </body></html></cfoutput>
 <cfabort>
 </cfif>
 
-<!--- 4. Small actions: download the finished summary, delete the folder, start over --->
+<!--- 4. Small actions: choose sites, download the finished summary, delete the folder, start over --->
+<cfif action EQ "begin">
+	<cfset out = structNew()>
+	<cfset picked = arrayNew(1)>
+	<cfset bad = "">
+	<cfif structKeyExists(form, "roots")>
+		<cfloop list="#form.roots#" index="line" delimiters="#chr(10)##chr(13)#">
+			<cfset one = trim(listFirst(line & chr(9), chr(9)))>
+			<cfset nm = "">
+			<cfif find(chr(9), line)><cfset nm = trim(mid(line, find(chr(9), line) + 1, 200))></cfif>
+			<cfset nm = left(reReplace(nm, "[<>""\x00-\x1f]", "", "all"), 60)>
+			<cfif len(one)>
+				<cfif NOT listFind("/,\", right(one, 1))><cfset one = one & "/"></cfif>
+				<cfif NOT directoryExists(one)><cfset bad = bad & chr(10) & "- " & one>
+				<cfelseif arrayLen(picked) LT 20>
+					<cfset dup = false>
+					<cfloop array="#picked#" index="p"><cfif p.root EQ one><cfset dup = true></cfif></cfloop>
+					<cfif NOT dup>
+						<cfset p = structNew()><cfset p["root"] = one><cfset p["label"] = "Site " & (arrayLen(picked) + 1)>
+						<cfif len(nm)><cfset p["label"] = nm></cfif>
+						<cfset arrayAppend(picked, p)>
+					</cfif>
+				</cfif>
+			</cfif>
+		</cfloop>
+	</cfif>
+	<cfif len(bad)>
+		<cfset out["status"] = "error">
+		<cfset out["error"] = "These folders were not found on this server:" & bad>
+	<cfelseif NOT arrayLen(picked)>
+		<cfset out["status"] = "error">
+		<cfset out["error"] = "Choose at least one site folder.">
+	<cfelse>
+		<cflock scope="application" type="exclusive" timeout="10">
+			<cfloop array="#picked#" index="p"><cfset structDelete(application, "scan_" & hash(scanKey & "|" & p.root))></cfloop>
+			<cfset application[sitesKey] = picked>
+		</cflock>
+		<cfset out["status"] = "ok">
+		<cfset out["labels"] = arrayNew(1)>
+		<cfloop array="#picked#" index="p"><cfset arrayAppend(out["labels"], p.label)></cfloop>
+	</cfif>
+	<cfcontent type="application/json; charset=utf-8" reset="true"><cfoutput>#serializeJSON(out)#</cfoutput>
+	<cfabort>
+</cfif>
+
 <cfif action EQ "get">
 	<cfset summary = "">
+	<cfset parts = arrayNew(1)>
 	<cflock scope="application" type="readonly" timeout="10">
-		<cfif structKeyExists(application, stateKey) AND structKeyExists(application[stateKey], "summary")><cfset summary = application[stateKey].summary></cfif>
+		<cfloop array="#siteRoots#" index="one">
+			<cfset k = "scan_" & hash(scanKey & "|" & one)>
+			<cfif structKeyExists(application, k) AND structKeyExists(application[k], "summary")><cfset arrayAppend(parts, application[k].summary)></cfif>
+		</cfloop>
 	</cflock>
+	<cfif arrayLen(siteRoots) EQ 1 AND arrayLen(parts) EQ 1>
+		<cfset summary = parts[1]>
+	<cfelseif arrayLen(parts) EQ arrayLen(siteRoots)>
+		<cfset results = arrayNew(1)>
+		<cfloop array="#parts#" index="one"><cfset arrayAppend(results, deserializeJSON(one))></cfloop>
+		<cfset summary = serializeJSON(combineSites(results, siteLabels))>
+	</cfif>
 	<cfif NOT len(summary)>
 		<cfheader statuscode="409">
 		<cfcontent type="text/plain" reset="true"><cfoutput>There is no finished scan to download yet. Open this page without "&do=get" to run it.</cfoutput>
@@ -183,7 +392,10 @@ $("finish").onclick=function(){
 </cfif>
 
 <cfif action EQ "restart">
-	<cflock scope="application" type="exclusive" timeout="10"><cfset structDelete(application, stateKey)></cflock>
+	<cflock scope="application" type="exclusive" timeout="10">
+		<cfloop array="#siteRoots#" index="one"><cfset structDelete(application, "scan_" & hash(scanKey & "|" & one))></cfloop>
+		<cfset structDelete(application, sitesKey)>
+	</cflock>
 	<cfset out = structNew()><cfset out["status"] = "restarted">
 	<cfcontent type="application/json; charset=utf-8" reset="true"><cfoutput>#serializeJSON(out)#</cfoutput>
 	<cfabort>
@@ -191,7 +403,10 @@ $("finish").onclick=function(){
 
 <cfif action EQ "finish">
 	<cfset out = structNew()>
-	<cflock scope="application" type="exclusive" timeout="10"><cfset structDelete(application, stateKey)></cflock>
+	<cflock scope="application" type="exclusive" timeout="10">
+		<cfloop array="#siteRoots#" index="one"><cfset structDelete(application, "scan_" & hash(scanKey & "|" & one))></cfloop>
+		<cfset structDelete(application, sitesKey)>
+	</cflock>
 	<cftry>
 		<!--- the scan file goes first, so it can never be left behind without its own Application.cfc --->
 		<cffile action="delete" file="#self#">
@@ -212,6 +427,14 @@ $("finish").onclick=function(){
 <!--- 5. One step of the scan. On a server each step works for a few seconds and keeps
       its counts in this folder's own application memory, so the page can show progress
       and a step that fails can be retried without starting over. Offline it runs to the end. --->
+<cfset offlineResults = arrayNew(1)>
+<cfset loopRoots = siteRoots>
+<cfif NOT offline><cfset loopRoots = arrayNew(1)><cfset arrayAppend(loopRoots, root)></cfif>
+<cfloop from="1" to="#arrayLen(loopRoots)#" index="siteIdx">
+<cfset root = loopRoots[siteIdx]>
+<cfif NOT listFind("/,\", right(root, 1))><cfset root = root & "/"></cfif>
+<cfset stateKey = "scan_" & hash(scanKey & "|" & root)>
+<cfif offline AND arrayLen(loopRoots) GT 1><cftry><cfset variables["$shell"].printString(siteLabels[siteIdx] & ": " & root & chr(10))><cfcatch></cfcatch></cftry></cfif>
 <cfset startTick = getTickCount()>
 <cfif structKeyExists(url, "seconds") AND isValid("integer", url.seconds) AND url.seconds GTE 1 AND url.seconds LT stepSeconds>
 	<cfset stepSeconds = url.seconds>
@@ -451,7 +674,7 @@ $("finish").onclick=function(){
 <cfif files.recordCount EQ 0 AND NOT len(state.listError)><cfset arrayAppend(warnings, "The folder is empty: " & root)></cfif>
 <cfif code.unreadable GT 0><cfset arrayAppend(warnings, code.unreadable & " file(s) could not be read, even on a second try (locked or no permission).")></cfif>
 <cfif code.skippedLarge GT 0><cfset arrayAppend(warnings, code.skippedLarge & " file(s) over 5 MB were counted but not read.")></cfif>
-<cfif code.partial><cfset arrayAppend(warnings, "Stopped reading after 500,000 lines; the rest was counted but not read.")></cfif>
+<cfif code.partial><cfset arrayAppend(warnings, "Reached the 5,000,000-line limit; the rest was counted but not read.")></cfif>
 <cfif code.skippedAfterError GT 0><cfset arrayAppend(warnings, code.skippedAfterError & " item(s) were skipped after an error.")></cfif>
 <cfset doneCount = min(state.pos - 1, files.recordCount)>
 <cfset state.busyUntil = 0>
@@ -567,14 +790,13 @@ $("finish").onclick=function(){
 <!--- 7. Deliver: offline, a file in the current folder; on a server, kept in memory for the
       "Download summary" button until the folder is deleted --->
 <cfif offline>
-	<cfset outFile = variables["$shell"].pwd()>
-	<cfif NOT listFind("/,\", right(outFile, 1))><cfset outFile = outFile & "/"></cfif>
-	<cfset outFile = outFile & "healthscan-summary.json">
-	<cffile action="write" file="#outFile#" output="#json#">
-	<cfoutput>Scanned #root# (#files.recordCount# items)#chr(10)#</cfoutput>
-	<cfloop array="#warnings#" index="w"><cfoutput>Warning: #w##chr(10)#</cfoutput></cfloop>
-	<cfoutput>Summary saved to #outFile##chr(10)#Open it to see exactly what it holds, then upload it at https://gmediagroup.us/coldfusion-developer/results (use the link from your scan email) for a free readiness report.#chr(10)#</cfoutput>
-	<cfabort>
+	<cfset arrayAppend(offlineResults, r)>
+	<cftry>
+		<cfset variables["$shell"].printString("Scanned " & root & " (" & files.recordCount & " items)" & chr(10))>
+		<cfloop array="#warnings#" index="w"><cfset variables["$shell"].printString("Warning: " & w & chr(10))></cfloop>
+		<cfcatch></cfcatch>
+	</cftry>
+	<cfcontinue>
 </cfif>
 <cfset state["summary"] = json>
 <cflock scope="application" type="exclusive" timeout="10"><cfset application[stateKey] = state></cflock>
@@ -584,4 +806,17 @@ $("finish").onclick=function(){
 <cfset out["total"] = files.recordCount>
 <cfset out["warnings"] = warnings>
 <cfset out["message"] = "Done: " & files.recordCount & " items scanned. Download the summary, upload it for your report, then delete the scan folder.">
+<cfif arrayLen(siteRoots) GT 1><cfset out["message"] = "Done: " & files.recordCount & " items scanned in " & siteLabels[siteNo] & "."></cfif>
 <cfcontent type="application/json; charset=utf-8" reset="true"><cfoutput>#serializeJSON(out)#</cfoutput>
+</cfloop>
+
+<!--- offline: one summary file for all the folders given --->
+<cfif offline AND arrayLen(offlineResults)>
+	<cfif arrayLen(offlineResults) EQ 1><cfset json = serializeJSON(offlineResults[1])>
+	<cfelse><cfset json = serializeJSON(combineSites(offlineResults, siteLabels))></cfif>
+	<cfset outFile = variables["$shell"].pwd()>
+	<cfif NOT listFind("/,\", right(outFile, 1))><cfset outFile = outFile & "/"></cfif>
+	<cfset outFile = outFile & "healthscan-summary.json">
+	<cffile action="write" file="#outFile#" output="#json#">
+	<cfoutput>Summary saved to #outFile##chr(10)#Open it to see exactly what it holds, then upload it at https://gmediagroup.us/coldfusion-developer/results (use the link from your scan email) for a free readiness report.#chr(10)#</cfoutput>
+</cfif>
