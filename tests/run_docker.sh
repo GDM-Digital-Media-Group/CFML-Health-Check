@@ -1,0 +1,23 @@
+#!/bin/bash
+# Run the scan against a site folder in a running ColdFusion or Lucee container.
+# usage: tests/run_docker.sh CONTAINER PORT WEBROOT SITE_DIR [BUILT_EPOCH]
+#   Lucee images (lucee/lucee):            WEBROOT=/var/www, container port 8888
+#   Adobe images (adobecoldfusion/...):    WEBROOT=/app,     container port 8500
+# Each run uses a new folder name, because Lucee and Adobe CF cache compiled
+# templates by path.
+set -e
+c=$1; port=$2; web=$3; site=$4; built=${5:-}
+here=$(cd "$(dirname "$0")/.." && pwd)
+d=gdm-healthscan-$RANDOM
+tmp=$(mktemp -d)
+mkdir -p "$tmp/$d"
+key=$(python3 "$here/tools/build_scan.py" "$here/gdm-healthscan/healthscan.cfm" "$tmp/$d/healthscan.cfm" $built)
+cp "$here/gdm-healthscan/Application.cfc" "$tmp/$d/"
+docker cp "$site/." "$c:$web/"
+docker cp "$tmp/$d" "$c:$web/$d"
+docker exec "$c" sh -c "chmod -R a+rwX $web"
+echo "no key:    $(curl -s -o /dev/null -w '%{http_code}' "localhost:$port/$d/healthscan.cfm")"
+echo "wrong key: $(curl -s -o /dev/null -w '%{http_code}' "localhost:$port/$d/healthscan.cfm?key=nope")"
+curl -s -o "$tmp/summary.json" -w "right key: %{http_code}\n" "localhost:$port/$d/healthscan.cfm?key=$key"
+cat "$tmp/summary.json"; echo
+docker exec "$c" sh -c "test -e $web/$d && echo 'scan folder still present' || echo 'scan folder removed itself'"
