@@ -50,7 +50,7 @@ An offline run only sees the code, so it cannot know which ColdFusion version, u
 
 ### 2. A ready-to-run copy from GDM
 
-Request a free check at [gmediagroup.us/coldfusion-developer](https://gmediagroup.us/coldfusion-developer). We email you a ready-to-run copy, its link, and a short note you can forward to your host. Send back the summary it downloads and we reply with your readiness report and a fixed price for the full Health Check.
+Request a free check at [gmediagroup.us/coldfusion-developer](https://gmediagroup.us/coldfusion-developer). We email you a ready-to-run copy, its link, and a short note you can forward to your hosting company if you do not have access to your webserver. Send back the summary it downloads and we reply with your readiness report and a fixed price for the full Health Check.
 
 ### 3. Build your own server copy
 
@@ -61,8 +61,8 @@ The `healthscan.cfm` in this repository will not run through a web server as it 
    - Windows: `powershell -ExecutionPolicy Bypass -File tools\build_scan.ps1`
 
    If the code is not in the web root, add the folder to scan: `--root D:/sites/myapp` (Python) or `-Root D:\sites\myapp` (PowerShell). The scan folder can then sit anywhere the web server will run it.
-2. Upload the `out/gdm-healthscan` folder (all three files) into a web root.
-3. Open `https://yoursite/gdm-healthscan/healthscan.cfm?key=KEY` once, within 48 hours, and save the `healthscan-summary.json` it downloads.
+2. Upload the `out/gdm-healthscan` folder (all three files) into the web root or in a folder near it so the scanner can read the web root files. You can also make a throwaway IIS site or VHost to run it from.
+3. Open `https://yoursite/gdm-healthscan/healthscan.cfm?key=KEY` once, within 48 hours, and save the `healthscan-summary.json` it downloads. Its a one shot run, so make sure to save the downloaded file.
 4. Delete the folder if it is still there.
 5. Read the summary. If you want it explained, upload it at [gmediagroup.us/coldfusion-developer](https://gmediagroup.us/coldfusion-developer) for a free readiness report.
 
