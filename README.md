@@ -1,6 +1,6 @@
 # GDM ColdFusion Health Check scan
 
-One small folder that a host or developer drops on a ColdFusion or Lucee server, opens once, and deletes. It reads version numbers and counts what is in the site, then hands back a short JSON summary. The summary goes to GDM Digital Media, which turns it into a readiness report and a fixed price for a full ColdFusion Health Check.
+One small folder that a developer runs offline with CommandBox, or a host drops on a ColdFusion or Lucee server, opens once, and deletes. It reads version numbers and counts what is in the site, then hands back a short JSON summary. The summary goes to GDM Digital Media, which turns it into a readiness report and a fixed price for a full ColdFusion Health Check.
 
 ## What it reads
 
@@ -28,29 +28,45 @@ One small folder that a host or developer drops on a ColdFusion or Lucee server,
 - Tries to delete its folder after a successful run
 - Ships with its own tiny `Application.cfc`, so the site's login and startup code does not run for the scan
 
-## Getting a copy that runs
+## Three ways to run it
 
-The `healthscan.cfm` in this repository will not run as it is. It needs a key and a build time stamped into it first, so a copy found lying on a server can never be opened by a stranger or reused later. There are two ways to get a runnable copy.
+| Way | Touches the live server? | Best for |
+| --- | --- | --- |
+| 1. Offline with CommandBox | No | Developers, and anyone who will not put a file on production |
+| 2. A ready-to-run copy from GDM | Yes, one folder for a few minutes | Owners and hosts who want it done for them |
+| 3. Build your own server copy | Yes, one folder for a few minutes | Hosts who want to build it themselves |
 
-### Easiest: get one from GDM
+### 1. Offline with CommandBox (no server, no build)
+
+Run it on any machine that has a copy of the code and [CommandBox](https://www.ortussolutions.com/products/commandbox). Nothing runs on the live server and nothing goes in a web root.
+
+```
+box execute gdm-healthscan/healthscan.cfm C:\path\to\your\code
+```
+
+It writes `healthscan-summary.json` in the folder you ran it from. Leave the path off to scan the current folder.
+
+An offline run only sees the code, so it cannot know which ColdFusion version, update level or Java version the live server runs. Copy those from the ColdFusion Administrator (Server Settings, Settings Summary) or the Lucee Administrator (Overview), and include them when you send the summary.
+
+### 2. A ready-to-run copy from GDM
 
 Request a free check at [gmediagroup.us/coldfusion-developer](https://gmediagroup.us/coldfusion-developer). We email you a ready-to-run copy, its link, and a short note you can forward to your host. Send back the summary it downloads and we reply with your readiness report and a fixed price for the full Health Check.
 
-### Or build one yourself
+### 3. Build your own server copy
 
-You can build and run your own copy for free under the license. You need this repository and either Python 3 or Windows PowerShell.
+The `healthscan.cfm` in this repository will not run through a web server as it is. It needs a key and a build time stamped into it first, so a copy left on a server can never be opened by a stranger or reused later. Opening the unbuilt file only shows "This copy has not been built yet".
 
 1. Build a copy:
    - Mac or Linux: `python3 tools/build_scan.py`
    - Windows: `powershell -ExecutionPolicy Bypass -File tools\build_scan.ps1`
 
-   This makes `out/gdm-healthscan/` and prints the key.
-2. Upload the `out/gdm-healthscan` folder (both files) into the site's web root.
+   If the code is not in the web root, add the folder to scan: `--root D:/sites/myapp` (Python) or `-Root D:\sites\myapp` (PowerShell). The scan folder can then sit anywhere the web server will run it.
+2. Upload the `out/gdm-healthscan` folder (all three files) into a web root.
 3. Open `https://yoursite/gdm-healthscan/healthscan.cfm?key=KEY` once, within 48 hours, and save the `healthscan-summary.json` it downloads.
-4. Delete the folder from the server if it is still there.
+4. Delete the folder if it is still there.
 5. Read the summary. If you want it explained, upload it at [gmediagroup.us/coldfusion-developer](https://gmediagroup.us/coldfusion-developer) for a free readiness report.
 
-Opening the unbuilt file from this repository only shows "This copy has not been built yet".
+The folder carries its own `Application.cfc` and a blank `index.cfm` (so opening the folder shows nothing), so the site's `Application.cfc` or `Application.cfm` (logins, redirects, FW/1, ColdBox, Model-Glue start-up) does not run for the scan. Web server rewrite rules are different: if IIS URL Rewrite, `.htaccess` or nginx sends every request to `index.cfm`, the scan page cannot be reached. Use way 1 instead.
 
 ## Tested
 
@@ -65,7 +81,9 @@ Run in Docker on 16 Dec 2026 against a sample site with planted issues and a rea
 | Adobe ColdFusion 2021 update 23 | adobecoldfusion/coldfusion2021 | Pass |
 | Adobe ColdFusion 2018 update 19 | adobecoldfusion/coldfusion2018 | Pass after a container restart (see notes) |
 
-Not yet tested: Adobe ColdFusion 9, 10, 11 and 2016, and Windows/IIS hosts.
+Offline mode was tested with the `ortussolutions/commandbox` Docker image (its built-in Lucee 5.4 runner). The `--root` option was tested on Lucee 6.2 and Adobe ColdFusion 2025 with the code outside the web root. The PowerShell build script was tested with PowerShell 7 on Linux.
+
+Not yet tested: Adobe ColdFusion 9, 10, 11 and 2016, Windows/IIS hosts, and Windows PowerShell 5.1.
 
 Notes:
 
