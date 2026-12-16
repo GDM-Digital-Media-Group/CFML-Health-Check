@@ -2,7 +2,7 @@
 
 ## Reporting a problem
 
-Please report a security problem in the scan file privately to security@gmediagroup.us, or through GitHub's "Report a vulnerability" button on this repository's Security tab. Please do not open a public issue for it.
+Please report a security problem in the scan file privately, using the "Report a vulnerability" button on this repository's Security tab. Please do not open a public issue for it.
 
 ## Checking the copy you were sent
 
