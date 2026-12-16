@@ -1,6 +1,6 @@
 # GDM ColdFusion Health Check scan
 
-One small folder that a developer runs offline with CommandBox, or a host drops on a ColdFusion or Lucee server, opens once, and deletes. It reads version numbers and counts what is in the site, then hands back a short JSON summary. The summary goes to GDM Digital Media, which turns it into a readiness report and a fixed price for a full ColdFusion Health Check.
+One small folder that a developer runs offline with CommandBox, or a host drops on a ColdFusion or Lucee server, opens in a browser, and deletes. It reads version numbers and counts what is in the site, then hands back a short JSON summary. The summary goes to GDM Digital Media, which turns it into a readiness report and a fixed price for a full ColdFusion Health Check.
 
 ## What it reads
 
@@ -10,12 +10,12 @@ One small folder that a developer runs offline with CommandBox, or a host drops 
 - Code size: files by type, total lines, folder count
 - Risk pattern counts: queries, queries with variables not in `cfqueryparam`, queries using `form`, `url` or `cookie` values directly, hard-coded query passwords, `evaluate()`, `iif()`, `cffile` uploads, `cfexecute`, Java objects
 - Lucee readiness: counts of Adobe-only tags or tags that need a Lucee extension, and .NET objects
-- Framework signs: ColdBox, FW/1, Fusebox, Mach-II, Model-Glue, CFWheels
+- Framework signs: ColdBox, FW/1, Fusebox, Mach-II, Model-Glue, CFWheels, Taffy
 - Whether a CFIDE or Lucee admin folder sits under the site root
 
 ## What it never does
 
-- Change any file other than deleting itself
+- Change any file. The only thing it ever deletes is its own folder, when you press "Delete the scan folder"
 - Connect to anything. The owner sends the summary
 - Read data, datasource settings, admin passwords, or session and application scopes
 - Put code, file names or folder names in the summary
@@ -24,8 +24,8 @@ One small folder that a developer runs offline with CommandBox, or a host drops 
 
 - Runs only with its own key in the link (`?key=...`)
 - Stops working 48 hours after it was built
-- Never shows results on screen. They download as `healthscan-summary.json`
-- Tries to delete its folder after a successful run
+- Never shows results on screen. They download as `healthscan-summary.json`. The page shows only progress, errors and warnings
+- Keeps its progress in the server's memory, never on disk, and forgets it once the folder is deleted
 - Ships with its own tiny `Application.cfc`, so the site's login and startup code does not run for the scan
 
 ## Three ways to run it
@@ -62,11 +62,25 @@ The `healthscan.cfm` in this repository will not run through a web server as it 
 
    If the code is not in the web root, add the folder to scan: `--root D:/sites/myapp` (Python) or `-Root D:\sites\myapp` (PowerShell). The scan folder can then sit anywhere the web server will run it.
 2. Upload the `out/gdm-healthscan` folder (all three files) into the web root or in a folder near it so the scanner can read the web root files. You can also make a throwaway IIS site or VHost to run it from.
-3. Open `https://yoursite/gdm-healthscan/healthscan.cfm?key=KEY` once, within 48 hours, and save the `healthscan-summary.json` it downloads. Its a one shot run, so make sure to save the downloaded file.
-4. Delete the folder if it is still there.
-5. Read the summary. If you want it explained, upload it at [gmediagroup.us/coldfusion-developer](https://gmediagroup.us/coldfusion-developer) for a free readiness report.
+3. Open `https://yoursite/gdm-healthscan/healthscan.cfm?key=KEY` within 48 hours. The page shows a progress bar and a count of items scanned, plus any errors and warnings.
+4. When it says Done, press **Download summary** and check that `healthscan-summary.json` saved. You can download it again if it did not.
+5. Press **Delete the scan folder**. If the server will not let it delete itself, the page says so and shows the folder to delete by hand.
+6. Read the summary. If you want it explained, upload it at [gmediagroup.us/coldfusion-developer](https://gmediagroup.us/coldfusion-developer) for a free readiness report.
 
 The folder carries its own `Application.cfc` and a blank `index.cfm` (so opening the folder shows nothing), so the site's `Application.cfc` or `Application.cfm` (logins, redirects, FW/1, ColdBox, Model-Glue start-up) does not run for the scan. Web server rewrite rules are different: if IIS URL Rewrite, `.htaccess` or nginx sends every request to `index.cfm`, the scan page cannot be reached. Use way 1 instead.
+
+### If something goes wrong
+
+Nothing is lost and nothing has to be rebuilt:
+
+- **An error or a time-out.** The scan works in steps of a few seconds and keeps its counts in the server's memory. The page shows the error as the server reported it, with a **Retry** button that carries on where it stopped. An item that caused an error is skipped on the retry and counted in the warnings.
+- **A file that is locked or cannot be read.** It is tried twice, then counted as a warning and the scan carries on.
+- **The download did not save.** Press **Download summary** again. The summary stays available until you delete the folder.
+- **The page was closed or the browser crashed.** Open the same link again. It carries on from the last finished step. **Start over** clears the progress and scans from the beginning.
+- **The server restarted.** The progress in memory is gone, so the scan starts from the beginning. The link still works until the 48 hours are up.
+- **The page is open twice.** Only one step runs at a time. The other page waits.
+
+Offline runs print progress every 500 items, and any warnings, in the terminal.
 
 ## Tested
 
@@ -81,6 +95,8 @@ Run in Docker on 16 Dec 2026 against a sample site with planted issues and a rea
 | Adobe ColdFusion 2021 update 23 | adobecoldfusion/coldfusion2021 | Pass |
 | Adobe ColdFusion 2018 update 19 | adobecoldfusion/coldfusion2018 | Pass after a container restart (see notes) |
 
+Version 0.3.0 (progress page, steps, retry, download and delete buttons) was tested in a browser on Lucee 6.2 and Adobe ColdFusion 2025, and with `tests/run_docker.sh` on Lucee 5.4 and 6.2 and Adobe ColdFusion 2021 and 2025 (all four gave the same counts), including a 3,000-item site in many steps, files removed mid-scan, a forced error, and two pages at once. The other engines in the table were tested with 0.2.0. Offline mode with 0.3.0 was tested in the CommandBox image.
+
 Offline mode was tested with the `ortussolutions/commandbox` Docker image (its built-in Lucee 5.4 runner). The `--root` option was tested on Lucee 6.2 and Adobe ColdFusion 2025 with the code outside the web root. The PowerShell build script was tested with PowerShell 7 on Linux.
 
 Not yet tested: Adobe ColdFusion 9, 10, 11 and 2016, Windows/IIS hosts, and Windows PowerShell 5.1.
@@ -91,7 +107,7 @@ Notes:
 - Lucee and Adobe ColdFusion cache compiled templates by path. A copy uploaded to a path that was used before can run the old key, so each build should use a new folder name if a scan is repeated on the same server.
 - The ColdFusion 2018 Docker image did not see a newly copied `Application.cfc` until the container restarted. Watch for this on real 2018 servers.
 
-To test in Docker: start a ColdFusion or Lucee container, then `tests/run_docker.sh CONTAINER PORT WEBROOT tests/sample-site`.
+To test in Docker: start a ColdFusion or Lucee container, then `tests/run_docker.sh CONTAINER PORT WEBROOT tests/sample-site`. It calls the same steps the page does. Set `STEP_SECONDS=1` to force many short steps.
 
 ## License
 
