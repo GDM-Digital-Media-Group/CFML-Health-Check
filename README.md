@@ -13,11 +13,24 @@ One small folder that a developer runs offline with CommandBox, or a host drops 
 - Framework signs: ColdBox, FW/1, Fusebox, Mach-II, Model-Glue, CFWheels, Taffy
 - Whether a CFIDE or Lucee admin folder sits under the site root
 
+## The ColdFusion to Lucee scan
+
+The same folder can be built as a Lucee scan, for owners thinking about leaving Adobe's subscription for Lucee (free and open source). It reads everything above, plus:
+
+- More Adobe-only tags (`cfhtmltopdf`, `cfoauth`, `cfregistry`, Solr search tags, `cfwebsocket`, Ajax UI tags) and tags that behave differently (`cfform`, `cfinput`)
+- Functions that are Adobe-only or need a Lucee extension: spreadsheets, PDF, ORM, REST, WebSocket, AntiSamy (`getSafeHTML`), printers, images
+- Code that reaches into Adobe internals: `coldfusion.server.ServiceFactory`, `coldfusion.*` Java classes, `CFIDE.adminapi`, `server.coldfusion`, `cfusion` paths
+- Code whose result can differ on Lucee: `serializeJSON`, date formatting masks, query of queries
+- `Application.cfc` settings a move has to carry over (ORM, mappings, custom tag paths, REST, WebSocket channels, Java settings, inline datasources, serialization and null support)
+- On Adobe ColdFusion, how many datasources (and their driver types), mappings, custom tag paths, scheduled tasks, event gateways, whether a mail server and sandbox security are set. Counts only: never datasource names, hosts, user names or passwords. A locked-down server may refuse, and the scan says so.
+
+Build it with `python3 tools/build_scan.py --type lucee` (PowerShell: `-Type lucee`), or offline with `box execute gdm-healthscan/healthscan.cfm lucee C:\path\to\code`. It saves `luceescan-summary.json`. File-by-file detail is part of the paid move project, never this free scan.
+
 ## What it never does
 
 - Change any file. The only thing it ever deletes is its own folder, when you press "Delete the scan folder"
 - Connect to anything. The owner sends the summary
-- Read data, datasource settings, admin passwords, or session and application scopes
+- Read data, datasource names or connection settings, admin passwords, or session and application scopes (the Lucee scan counts admin items, see below)
 - Put code, file names or folder names in the summary
 
 ## Locks
@@ -104,6 +117,8 @@ Run in Docker on 16 Dec 2026 against a sample site with planted issues and a rea
 Version 0.3.0 (progress page, steps, retry, download and delete buttons) was tested in a browser on Lucee 6.2 and Adobe ColdFusion 2025, and with `tests/run_docker.sh` on Lucee 5.4 and 6.2 and Adobe ColdFusion 2021 and 2025 (all four gave the same counts), including a 3,000-item site in many steps, files removed mid-scan, a forced error, and two pages at once. The other engines in the table were tested with 0.2.0. Offline mode with 0.3.0 was tested in the CommandBox image.
 
 Offline mode was tested with the `ortussolutions/commandbox` Docker image (its built-in Lucee 5.4 runner). The `--root` option was tested on Lucee 6.2 and Adobe ColdFusion 2025 with the code outside the web root. The PowerShell build script was tested with PowerShell 7 on Linux.
+
+Version 0.5.0 (the Lucee scan type) was tested on Lucee 5.4 and 6.2 and Adobe ColdFusion 2018 and 2025 with a sample site of planted Adobe-only code (same counts on all four), and offline with two folders in the CommandBox image. Admin counts were read on Adobe ColdFusion 2018 and 2025 with no datasources set up, so datasource driver types are untested. A Health Check build (the default) gives the same summary as 0.4.0, plus `scanType`.
 
 Version 0.4.0 (several sites per scan, 5,000,000-line limit) was tested with three sites on Lucee 5.4 and 6.2 and Adobe ColdFusion 2018 and 2025 (same counts on all four), in a browser on Lucee 6.2 and Adobe ColdFusion 2025, and offline with two folders in the CommandBox image. A 548,000-line app was read in full.
 
