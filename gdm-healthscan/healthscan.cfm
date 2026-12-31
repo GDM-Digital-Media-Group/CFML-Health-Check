@@ -2,9 +2,15 @@
   GDM ColdFusion Health Check - server scan file
   ------------------------------------------------
   What it does:   reads version numbers and counts what is in a code folder.
-  What it never does: change the site's files, connect anywhere, read data,
-                  passwords or settings, or put code, file names or folder names
-                  in its summary.
+  What it never does: change the site's files, connect anywhere, read data
+                  or passwords, or put code, file names or folder names in its
+                  summary.
+  Lucee scan:     a copy built as a Lucee scan ("--type lucee", or "lucee" as the
+                  first word offline) also counts the Adobe-only functions and
+                  Application.cfc settings a move to Lucee has to deal with, and on
+                  Adobe ColdFusion how many datasources, mappings, scheduled tasks
+                  and similar admin items exist. Counts and driver types only: no
+                  names, addresses or passwords.
   How to use:     see README.md. Offline: "box execute healthscan.cfm C:\path\to\code"
                   on any machine with a copy of the code. On a server: put the
                   gdm-healthscan folder anywhere the engine runs it (the built-in
@@ -28,10 +34,11 @@
 <cfset scanKey = "__SCAN_KEY__">
 <cfset builtEpoch = "__BUILT_EPOCH__">
 <cfset scanRoot = "__SCAN_ROOT__">
+<cfset scanType = "__SCAN_TYPE__">
 <cfset ttlHours = 48>
 <cfset maxLines = 5000000>
 <cfset maxFileBytes = 5242880>
-<cfset scanVersion = "0.4.0">
+<cfset scanVersion = "0.5.0">
 <!--- seconds of work per step on a server; each step reports progress to the page --->
 <cfset stepSeconds = 5>
 
@@ -47,7 +54,7 @@
 	<cfset var one = "">
 	<cfset var site = "">
 	<cfset var first = arguments.results[1]>
-	<cfloop list="scanVersion,scannedAtUtc,mode,engine,java,server" index="k">
+	<cfloop list="scanVersion,scanType,scannedAtUtc,mode,engine,java,server,luceeAdmin" index="k">
 		<cfif structKeyExists(first, k)><cfset c[k] = first[k]></cfif>
 	</cfloop>
 	<cfset c["code"] = structNew()>
@@ -62,7 +69,7 @@
 		<cfset one = arguments.results[i]>
 		<cfset site = structNew()>
 		<cfset site["label"] = arguments.labels[i]>
-		<cfloop list="code,risk,luceeBlockers,frameworks,exposure" index="k">
+		<cfloop list="code,risk,luceeBlockers,frameworks,exposure,luceeMove" index="k">
 			<cfif structKeyExists(one, k)><cfset site[k] = one[k]></cfif>
 		</cfloop>
 		<cfset arrayAppend(c["sites"], site)>
@@ -93,6 +100,22 @@
 				<cfset c[e][k] = c[e][k] OR one[e][k]>
 			</cfloop>
 		</cfloop>
+		<cfif structKeyExists(one, "luceeMove")>
+			<cfif NOT structKeyExists(c, "luceeMove")><cfset c["luceeMove"] = structNew()></cfif>
+			<cfloop collection="#one.luceeMove#" item="e">
+				<cfif NOT structKeyExists(c.luceeMove, e)><cfset c.luceeMove[e] = structNew()></cfif>
+				<cfloop collection="#one.luceeMove[e]#" item="k">
+					<cfset site = one.luceeMove[e][k]>
+					<cfif isBoolean(site) AND NOT isNumeric(site)>
+						<cfif NOT structKeyExists(c.luceeMove[e], k)><cfset c.luceeMove[e][k] = false></cfif>
+						<cfset c.luceeMove[e][k] = c.luceeMove[e][k] OR site>
+					<cfelse>
+						<cfif NOT structKeyExists(c.luceeMove[e], k)><cfset c.luceeMove[e][k] = 0></cfif>
+						<cfset c.luceeMove[e][k] = c.luceeMove[e][k] + site>
+					</cfif>
+				</cfloop>
+			</cfloop>
+		</cfif>
 		<cfif structKeyExists(one, "blocked")>
 			<cfloop array="#one.blocked#" index="k">
 				<cfif NOT arrayFind(c.blocked, k)><cfset arrayAppend(c.blocked, k)></cfif>
@@ -106,6 +129,58 @@
       "box execute healthscan.cfm C:\path\to\code" scans that folder on the machine it runs on.
       Only CommandBox's runner creates the $shell variable, so a web request can never switch this on. --->
 <cfset offline = structKeyExists(variables, "$shell")>
+<cfif left(scanType, 2) EQ "__" OR NOT listFindNoCase("health,lucee", scanType)><cfset scanType = "health"></cfif>
+<cfset argStart = 1>
+<cfif offline AND structKeyExists(variables, "$1") AND variables["$1"] EQ "lucee"><cfset scanType = "lucee"><cfset argStart = 2></cfif>
+<cfset isLucee = (scanType EQ "lucee")>
+<cfset scanTitle = "ColdFusion Health Check scan">
+<cfif isLucee><cfset scanTitle = "ColdFusion to Lucee scan"></cfif>
+<cfset summaryName = "healthscan-summary.json">
+<cfif isLucee><cfset summaryName = "luceescan-summary.json"></cfif>
+<!--- Lucee scan patterns (only used when isLucee) --->
+<cfset luceeTags = "cfhtmltopdf,cfhtmltopdfitem,cfoauth,cfregistry,cfcollection,cfindex,cfsearch,cfwebsocket,cfmessagebox,cfprogressbar,cfajaximport,cfsprydataset,cfform,cfinput,cfselect,cfinterface,cfimap,cfpop,cfftp,cfldap,cfmail,cfthread,cfcache,cfscript">
+<cfset luceeFuncs = structNew()>
+<cfset luceeFuncs["spreadsheet"] = "\bspreadsheet[a-z]+\s*\(">
+<cfset luceeFuncs["pdf"] = "\bisPDF(File|Object)\s*\(">
+<cfset luceeFuncs["orm"] = "\b(entity(Load|LoadByPK|LoadByExample|New|Save|Delete|Reload|Merge|ToQuery)|orm(Flush|FlushAll|GetSession|GetSessionFactory|ClearSession|CloseSession|EvictEntity|EvictQueries|ExecuteQuery|Reload))\s*\(">
+<cfset luceeFuncs["rest"] = "\brest(InitApplication|DeleteApplication|SetResponse)\s*\(">
+<cfset luceeFuncs["websocket"] = "\bws(Publish|GetSubscribers|GetAllChannels|SendMessage)\s*\(">
+<cfset luceeFuncs["antisamy"] = "\b(getSafeHTML|isSafeHTML)\s*\(">
+<cfset luceeFuncs["printer"] = "\bgetPrinter(Info|List)\s*\(">
+<cfset luceeFuncs["image"] = "\bimage[a-z]+\s*\(">
+<cfset luceeFuncs["cacheRegion"] = "\bcache(Region(New|Exists|Remove)|SetProperties|GetProperties)\s*\(">
+<cfset luceeFuncs["htmlParse"] = "\b(htmlParse|htmlClean)\s*\(">
+<cfset luceeInternals = structNew()>
+<cfset luceeInternals["serviceFactory"] = "coldfusion\.server\.ServiceFactory">
+<cfset luceeInternals["coldfusionJavaClasses"] = "createObject\s*\(\s*[""']java[""']\s*,\s*[""']coldfusion\.">
+<cfset luceeInternals["cfideAdminApi"] = "cfide\.adminapi">
+<cfset luceeInternals["serverColdfusionScope"] = "\bserver\.coldfusion\.">
+<cfset luceeInternals["getPageContext"] = "\bgetPageContext\s*\(">
+<cfset luceeInternals["cfusionPaths"] = "cfusion[/\\]">
+<cfset luceeBehavior = structNew()>
+<cfset luceeBehavior["serializeJSON"] = "\bserializeJSON\s*\(">
+<cfset luceeBehavior["dateTimeFormat"] = "\b(dateTimeFormat|lsDateTimeFormat)\s*\(">
+<cfset luceeBehavior["lsParseDateTime"] = "\blsParseDateTime\s*\(">
+<cfset luceeBehavior["queryOfQueries"] = "dbtype\s*=\s*[""']?query">
+<cfset luceeBehavior["arrayPassedByValue"] = "\barrayAppend\s*\(\s*arguments\.">
+<cfset luceeBehavior["isDefinedScoped"] = "\bisDefined\s*\(">
+<cfset luceeApp = structNew()>
+<cfset luceeApp["ormEnabled"] = "this\.ormEnabled\s*=\s*[""']?(true|yes)">
+<cfset luceeApp["ormSettings"] = "this\.ormSettings\b">
+<cfset luceeApp["wschannels"] = "this\.wschannels\b">
+<cfset luceeApp["restSettings"] = "this\.restsettings\b">
+<cfset luceeApp["javaSettings"] = "this\.javaSettings\b">
+<cfset luceeApp["serializationSettings"] = "this\.serialization\b">
+<cfset luceeApp["searchImplicitScopes"] = "this\.searchImplicitScopes\b">
+<cfset luceeApp["passArrayByReference"] = "this\.passArrayByReference\b">
+<cfset luceeApp["enableNullSupport"] = "this\.enableNullSupport\b">
+<cfset luceeApp["inlineDatasources"] = "this\.datasources\b">
+<cfset luceeApp["mappings"] = "this\.mappings\b">
+<cfset luceeApp["customTagPaths"] = "this\.customTagPaths\b">
+<cfset luceeApp["secureJSON"] = "this\.secureJSON\b">
+<cfset luceeApp["sameFormFieldsAsArray"] = "this\.sameFormFieldsAsArray\b">
+<cfset luceeApp["blockedExtForFileUpload"] = "this\.blockedExtForFileUpload\b">
+<cfset luceeApp["cfapplicationTag"] = "<cfapplication\b">
 
 <!--- 1. Locks: key and expiry (web runs only) --->
 <cfif NOT offline>
@@ -139,7 +214,7 @@
 <cfset siteRoots = arrayNew(1)>
 <cfset siteLabels = arrayNew(1)>
 <cfif offline>
-	<cfloop from="1" to="50" index="n">
+	<cfloop from="#argStart#" to="50" index="n">
 		<cfif structKeyExists(variables, "$" & n)><cfset arrayAppend(siteRoots, variables["$" & n])><cfelse><cfbreak></cfif>
 	</cfloop>
 	<cfif NOT arrayLen(siteRoots)>
@@ -208,7 +283,7 @@
 <cfset rootHtml = replace(replace(replace(replace(root, "&", "&amp;", "all"), "<", "&lt;", "all"), ">", "&gt;", "all"), """", "&quot;", "all")>
 <cfcontent type="text/html; charset=utf-8" reset="true"><cfoutput><!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow">
-<title>ColdFusion Health Check scan</title>
+<title>#scanTitle#</title>
 <style>
 body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;max-width:720px;margin:40px auto;padding:0 20px;color:##111}
 h1{font-size:22px;margin:0 0 4px}.sub{color:##555;margin:0 0 24px}
@@ -217,7 +292,7 @@ h1{font-size:22px;margin:0 0 4px}.sub{color:##555;margin:0 0 24px}
 .err{border-left-color:##c00}.ok{border-left-color:##090}button,a.btn{font:inherit;padding:8px 16px;margin:6px 8px 0 0;border:1px solid ##111;background:##111;color:##fff;border-radius:3px;cursor:pointer;text-decoration:none;display:inline-block}
 button.alt{background:##fff;color:##111}.hide{display:none!important}code{background:##f2f2f2;padding:1px 4px}
 </style></head><body>
-<h1>ColdFusion Health Check scan</h1>
+<h1>#scanTitle#</h1>
 <p class="sub">Code, file names and folder names never go into the summary.</p>
 <div id="pick" class="hide">
 <p><b>Which sites should this scan cover?</b> Tick the ones you want, or add other folders on this server, one per line. Each site gets its own results.</p>
@@ -303,7 +378,7 @@ $("begin").onclick=function(){
 	},"roots="+encodeURIComponent(roots.join("\n")));
 };
 var upload="https://gmediagroup.us/coldfusion-developer/results?key=#urlEncodedFormat(scanKey)#";
-$("get").onclick=function(){$("done").innerHTML="Your browser should now save healthscan-summary.json. Open it to see exactly what it holds. Then upload it at <a href=\""+upload+"\" target=\"_blank\" rel=\"noopener\">gmediagroup.us/coldfusion-developer/results</a> for your free readiness report, and press \"Delete the scan folder\".";show("done",true);};
+$("get").onclick=function(){$("done").innerHTML="Your browser should now save #summaryName#. Open it to see exactly what it holds. Then upload it at <a href=\""+upload+"\" target=\"_blank\" rel=\"noopener\">gmediagroup.us/coldfusion-developer/results</a> for your free readiness report, and press \"Delete the scan folder\".";show("done",true);};
 $("finish").onclick=function(){
 	if(!window.confirm("Delete the scan folder from this server now?"))return;
 	call("finish",function(code,d,raw){
@@ -385,7 +460,7 @@ if(nearby.length){showPick();}
 		<cfcontent type="text/plain" reset="true"><cfoutput>There is no finished scan to download yet. Open this page without "&do=get" to run it.</cfoutput>
 		<cfabort>
 	</cfif>
-	<cfheader name="Content-Disposition" value="attachment; filename=healthscan-summary.json">
+	<cfheader name="Content-Disposition" value="attachment; filename=#summaryName#">
 	<cfheader name="Cache-Control" value="no-store">
 	<cfcontent type="application/json; charset=utf-8" reset="true"><cfoutput>#summary#</cfoutput>
 	<cfabort>
@@ -478,6 +553,22 @@ if(nearby.length){showPick();}
 	<cfset fw = structNew()>
 	<cfloop list="coldbox,fw1,fusebox,machii,modelglue,cfwheels,taffy" index="k"><cfset fw[k] = false></cfloop>
 
+	<!--- Lucee scan only: more Adobe-only tags, Adobe-only or extension functions, Adobe internals,
+	      behaviour that differs, and Application.cfc settings a move has to handle --->
+	<cfset lm = structNew()>
+	<cfset lm["tags"] = structNew()>
+	<cfset lm["functions"] = structNew()>
+	<cfset lm["internals"] = structNew()>
+	<cfset lm["behavior"] = structNew()>
+	<cfset lm["appSettings"] = structNew()>
+	<cfif isLucee>
+		<cfloop list="#luceeTags#" index="t"><cfset lm.tags[t] = 0></cfloop>
+		<cfloop list="#structKeyList(luceeFuncs)#" index="t"><cfset lm.functions[t] = 0></cfloop>
+		<cfloop list="#structKeyList(luceeInternals)#" index="t"><cfset lm.internals[t] = 0></cfloop>
+		<cfloop list="#structKeyList(luceeBehavior)#" index="t"><cfset lm.behavior[t] = 0></cfloop>
+		<cfloop list="#structKeyList(luceeApp)#" index="t"><cfset lm.appSettings[t] = false></cfloop>
+	</cfif>
+
 	<!--- list the files, trying twice in case the disk or share is briefly busy --->
 	<cfset files = "">
 	<cfset listError = "">
@@ -501,6 +592,7 @@ if(nearby.length){showPick();}
 	<cfset state["risk"] = risk>
 	<cfset state["lucee"] = lucee>
 	<cfset state["fw"] = fw>
+	<cfset state["lm"] = lm>
 	<cfif NOT offline>
 		<cflock scope="application" type="exclusive" timeout="10"><cfset application[stateKey] = state></cflock>
 	</cfif>
@@ -525,6 +617,7 @@ if(nearby.length){showPick();}
 <cfset risk = state.risk>
 <cfset lucee = state.lucee>
 <cfset fw = state.fw>
+<cfset lm = state.lm>
 <cfset adobeTags = "cfpdf,cfpdfform,cfspreadsheet,cfdocument,cfreport,cfchart,cfimage,cfpresentation,cfexchangecalendar,cfexchangeconnection,cfexchangecontact,cfexchangefilter,cfexchangemail,cfexchangetask,cfsharepoint,cfajaxproxy,cfgrid,cfwindow,cflayout,cfmenu,cftooltip,cfpod,cfmap,cfmediaplayer,cfclient,cffileupload,cfprint,cfntauthenticate,cfdiv,cftextarea,cfcalendar,cfslider,cftree">
 <cfset paused = false>
 <cfset failed = false>
@@ -652,6 +745,17 @@ if(nearby.length){showPick();}
 				</cfif>
 			</cfloop>
 			<cfset lucee.dotNetObjects = lucee.dotNetObjects + arrayLen(reMatchNoCase("createObject\s*\(\s*[""']\.net[""']", chunk)) + arrayLen(reMatchNoCase("<cfobject\b[^>]*type\s*=\s*[""']?\.net", chunk))>
+			<cfif isLucee>
+				<cfloop list="#luceeTags#" index="t">
+					<cfif findNoCase("<" & t, chunk)><cfset lm.tags[t] = lm.tags[t] + arrayLen(reMatchNoCase("<" & t & "\b", chunk))></cfif>
+				</cfloop>
+				<cfloop collection="#luceeFuncs#" item="t"><cfset lm.functions[t] = lm.functions[t] + arrayLen(reMatchNoCase(luceeFuncs[t], chunk))></cfloop>
+				<cfloop collection="#luceeInternals#" item="t"><cfset lm.internals[t] = lm.internals[t] + arrayLen(reMatchNoCase(luceeInternals[t], chunk))></cfloop>
+				<cfloop collection="#luceeBehavior#" item="t"><cfset lm.behavior[t] = lm.behavior[t] + arrayLen(reMatchNoCase(luceeBehavior[t], chunk))></cfloop>
+				<cfif lname EQ "application.cfc" OR lname EQ "application.cfm">
+					<cfloop collection="#luceeApp#" item="t"><cfif reFindNoCase(luceeApp[t], chunk)><cfset lm.appSettings[t] = true></cfif></cfloop>
+				</cfif>
+			</cfif>
 		</cfloop>
 	</cfloop>
 	<cfset state.inItem = false>
@@ -778,6 +882,53 @@ if(nearby.length){showPick();}
 <cfset r["risk"] = risk>
 <cfset r["luceeBlockers"] = luceeFound>
 <cfset r["frameworks"] = fw>
+<cfset r["scanType"] = scanType>
+<cfif isLucee>
+	<!--- keep only what was found --->
+	<cfset mv = structNew()>
+	<cfloop list="tags,functions,internals,behavior,appSettings" index="g">
+		<cfset mv[g] = structNew()>
+		<cfloop collection="#lm[g]#" item="k">
+			<cfif (isBoolean(lm[g][k]) AND NOT isNumeric(lm[g][k]) AND lm[g][k]) OR (isNumeric(lm[g][k]) AND lm[g][k] GT 0)><cfset mv[g][k] = lm[g][k]></cfif>
+		</cfloop>
+	</cfloop>
+	<cfset r["luceeMove"] = mv>
+	<!--- Adobe ColdFusion admin: how many of each item a move has to recreate. Counts and driver
+	      types only; never names, hosts, user names or passwords. A locked-down server may refuse. --->
+	<cfset adm = structNew()>
+	<cfif NOT offline AND NOT structKeyExists(server, "lucee")>
+		<cftry>
+			<cfset sf = createObject("java", "coldfusion.server.ServiceFactory")>
+			<cftry>
+				<cfset adm["datasources"] = arrayLen(sf.getDataSourceService().getNames())>
+				<cfset drv = structNew()>
+				<cfset dsns = structNew()>
+				<cfif adm.datasources GT 0><cftry><cfset dsns = sf.getDataSourceService().getDatasources()><cfcatch></cfcatch></cftry></cfif>
+				<cfloop collection="#dsns#" item="k">
+					<cftry>
+						<cfset d = dsns[k]>
+						<cfset dn = "other">
+						<cfif structKeyExists(d, "driver") AND len(d.driver)><cfset dn = lCase(reReplace(d.driver, "[^A-Za-z0-9 ._-]", "", "all"))></cfif>
+						<cfif NOT structKeyExists(drv, dn)><cfset drv[dn] = 0></cfif>
+						<cfset drv[dn] = drv[dn] + 1>
+						<cfcatch></cfcatch>
+					</cftry>
+				</cfloop>
+				<cfset adm["datasourceDrivers"] = drv>
+				<cfcatch><cfset arrayAppend(blocked, "datasources")></cfcatch>
+			</cftry>
+			<cftry><cfset adm["mappings"] = structCount(sf.getRuntimeService().getMappings())><cfcatch></cfcatch></cftry>
+			<cftry><cfset adm["customTagPaths"] = structCount(sf.getRuntimeService().getCustomtags())><cfcatch></cfcatch></cftry>
+			<cftry><cfset adm["scheduledTasks"] = arrayLen(sf.getCronService().listAll())><cfcatch></cfcatch></cftry>
+			<cftry><cfset adm["mailServerSet"] = len(sf.getMailSpoolService().getServer()) GT 0><cfcatch></cfcatch></cftry>
+			<cftry><cfset adm["eventGateways"] = arrayLen(sf.getEventProcessorService().getGatewayInstances())><cfcatch></cfcatch></cftry>
+			<cftry><cfset adm["sandboxSecurity"] = sf.getSecurityService().isSandboxSecurityEnabled()><cfcatch></cfcatch></cftry>
+			<cfcatch><cfset arrayAppend(blocked, "adminSettings")></cfcatch>
+		</cftry>
+	</cfif>
+	<cfset r["luceeAdmin"] = adm>
+	<cfif arrayFind(blocked, "adminSettings") OR arrayFind(blocked, "datasources")><cfset arrayAppend(warnings, "This server would not let the scan count its admin settings (datasources, mappings, scheduled tasks). Note them by hand from the ColdFusion Administrator if you can. The code results are fine.")></cfif>
+</cfif>
 
 <!--- Exposure --->
 <cfset ex = structNew()>
@@ -816,7 +967,7 @@ if(nearby.length){showPick();}
 	<cfelse><cfset json = serializeJSON(combineSites(offlineResults, siteLabels))></cfif>
 	<cfset outFile = variables["$shell"].pwd()>
 	<cfif NOT listFind("/,\", right(outFile, 1))><cfset outFile = outFile & "/"></cfif>
-	<cfset outFile = outFile & "healthscan-summary.json">
+	<cfset outFile = outFile & summaryName>
 	<cffile action="write" file="#outFile#" output="#json#">
 	<cfoutput>Summary saved to #outFile##chr(10)#Open it to see exactly what it holds, then upload it at https://gmediagroup.us/coldfusion-developer/results (use the link from your scan email) for a free readiness report.#chr(10)#</cfoutput>
 </cfif>

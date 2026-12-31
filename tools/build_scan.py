@@ -1,7 +1,7 @@
 """Build a ready-to-run copy of the scan for running through a web server.
 
 usage (from the repository folder):
-  python3 tools/build_scan.py [--root CODE_FOLDER] [out_dir] [built_epoch]
+  python3 tools/build_scan.py [--root CODE_FOLDER] [--type health|lucee] [out_dir] [built_epoch]
 
 Writes out/gdm-healthscan/ (all three files) and prints the key to use in the link.
 The copy runs only with ?key=<that key> and only for 48 hours.
@@ -18,6 +18,8 @@ import time
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ap = argparse.ArgumentParser()
 ap.add_argument("--root", default="")
+ap.add_argument("--type", default="health", choices=["health", "lucee"],
+                help="health (default) or lucee: the ColdFusion to Lucee scan")
 ap.add_argument("out_dir", nargs="?", default=os.path.join(here, "out"))
 ap.add_argument("built_epoch", nargs="?", type=int, default=None)
 a = ap.parse_args()
@@ -31,7 +33,8 @@ with open(os.path.join(here, "gdm-healthscan", "healthscan.cfm"), encoding="utf-
     text = f.read()
 text = (text.replace("__SCAN_KEY__", key)
             .replace("__BUILT_EPOCH__", str(built))
-            .replace('"__SCAN_ROOT__"', '"' + a.root + '"'))
+            .replace('"__SCAN_ROOT__"', '"' + a.root + '"')
+            .replace('"__SCAN_TYPE__"', '"' + a.type + '"'))
 with open(os.path.join(out, "healthscan.cfm"), "w", encoding="utf-8") as f:
     f.write(text)
 for name in ("Application.cfc", "index.cfm"):
@@ -39,4 +42,6 @@ for name in ("Application.cfc", "index.cfm"):
 print(f"Built {out}. Key: {key}")
 if a.root:
     print(f"Scans: {a.root}")
+if a.type == "lucee":
+    print("Type: ColdFusion to Lucee scan")
 print(f"Open: https://YOURSITE/gdm-healthscan/healthscan.cfm?key={key}")
